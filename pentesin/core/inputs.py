@@ -348,8 +348,8 @@ def build_scan_targets(scan_config: dict[str, Any]) -> list[str]:
     scan's own spelling, which target-keyed tools resolve against.
 
     It has to be the target's own URL or IP, never a workspace path: every
-    target in pentesin is a live service, and a tool that re-checks scope (see
-    ``pentesin.tools.xray``) can only match against a real host.
+    target in pentesin is a live service, and tools that re-check scope need
+    a live host to compare against.
     """
     targets: list[str] = []
     for target in build_scope_context(scan_config)["authorized_targets"]:

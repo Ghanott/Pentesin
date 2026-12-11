@@ -704,7 +704,7 @@ class DashboardFeatureTest extends TestCase
 
         $response = $this->actingAs($user)->get(route('scans.show', $scan))->assertOk();
         $response->assertSee('Mendalam');
-        $response->assertSee('Context Mode');
+        $response->assertSee('Context Mode dipilih');
         $response->assertSee('Smart Recon');
 
         $scanPlain = Scan::create([

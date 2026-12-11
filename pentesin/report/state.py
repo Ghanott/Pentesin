@@ -870,6 +870,17 @@ class ReportState:
             except OSError:
                 logger.exception("coverage.json write failed (non-fatal)")
 
+        if self.run_record.get("scan_mode") == "deep":
+            try:
+                from pentesin.tools.work_plan.tools import (
+                    build_work_plan_document,
+                    write_work_plan,
+                )
+
+                write_work_plan(run_dir, build_work_plan_document(self.run_record))
+            except Exception:
+                logger.exception("work_plan.json write failed (non-fatal)")
+
         if self.final_scan_result:
             write_executive_report(run_dir, self.final_scan_result)
 

@@ -88,7 +88,11 @@ from pentesin.tools.web_search.tool import (
     web_get_contents,
     web_search,
 )
-from pentesin.tools.xray.tools import xray_scan
+from pentesin.tools.work_plan.tools import (
+    add_work_plan_item,
+    list_work_plan,
+    update_work_plan_item,
+)
 
 
 if TYPE_CHECKING:
@@ -151,7 +155,6 @@ _UNTRUSTED_OUTPUT_TOOLS: frozenset[str] = frozenset(
         "repeat_request",
         "web_search",
         "web_get_contents",
-        "xray_scan",
         "triage_recon_data",
         "harvest_api_surface",
     }
@@ -671,7 +674,6 @@ _BASE_TOOLS: tuple[Tool, ...] = (
     amend_threat_model,
     web_search,
     web_get_contents,
-    xray_scan,
     triage_recon_data,
     harvest_api_surface,
     create_vulnerability_report,
@@ -700,6 +702,12 @@ _BASE_TOOLS: tuple[Tool, ...] = (
     stop_agent,
 )
 
+
+_WORK_PLAN_TOOLS: tuple[Tool, ...] = (
+    add_work_plan_item,
+    update_work_plan_item,
+    list_work_plan,
+)
 
 # Extra tools registered for scan agents. Mirrors
 # ``pentesin.runtime.backends.register_backend``: register before the first
@@ -791,12 +799,17 @@ def build_pentesin_agent(
     web_search_ready = is_web_search_configured()
     web_fetch_ready = is_web_get_contents_configured()
     settings = load_settings()
+    normalized_mode = (
+        "standard" if scan_mode == "quick" else str(scan_mode or "deep").strip().lower()
+    )
     active_base_tools = [
         tool
         for tool in _BASE_TOOLS
         if not (tool is web_search and not web_search_ready)
         and not (tool is web_get_contents and not web_fetch_ready)
     ]
+    if normalized_mode == "deep":
+        active_base_tools.extend(_WORK_PLAN_TOOLS)
     agent_tools = [*_EXTRA_TOOLS, *(extra_tools or [])]
     if interactive:
         # Yielding to the user is only meaningful when one is attached.

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import Counter
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -55,7 +56,9 @@ OUTCOME_LABELS: dict[str, str] = {
 }
 
 #: Statuses that mean the agent stopped early rather than finishing its task.
-_INCOMPLETE_AGENT_STATUSES = frozenset({"crashed", "stopped", "running", "waiting"})
+_INCOMPLETE_AGENT_STATUSES = frozenset(
+    {"failed", "crashed", "stopped", "running", "waiting", "budget_paused"}
+)
 
 #: Run statuses that mean the scan itself did not run to completion.
 _INCOMPLETE_RUN_STATUSES = frozenset({"failed", "interrupted", "stopped", "running"})
@@ -321,6 +324,8 @@ def _completeness(
     run_record: dict[str, Any],
     agents: list[dict[str, Any]],
     exit_reason: str | None,
+    gaps: list[dict[str, Any]],
+    has_entries: bool,
 ) -> dict[str, Any]:
     """Whether this record can be read as a complete account of the scan.
 
@@ -348,6 +353,14 @@ def _completeness(
         caveats.append(
             f"The run terminated via '{exit_reason}' rather than the root agent finishing, "
             "so remaining scope was not reached."
+        )
+    if not has_entries:
+        caveats.append(
+            "No coverage entries were recorded, so assessed surfaces cannot be verified."
+        )
+    if gaps:
+        caveats.append(
+            f"{len(gaps)} coverage gap(s) remain unresolved; review the gap list for details."
         )
 
     return {
@@ -406,6 +419,19 @@ def build_coverage_document(
         *_silent_agent_gaps(entries, agents),
     ]
 
+    if run_record.get("scan_mode") == "deep":
+        recorded = Counter(entry["agent_id"] for entry in entries if entry.get("agent_id"))
+        follow_up = Counter(
+            entry["agent_id"]
+            for entry in entries
+            if entry.get("agent_id") and entry.get("outcome") == "needs_follow_up"
+        )
+        for agent in agents:
+            agent["coverage_counts"] = {
+                "recorded": recorded[agent["agent_id"]],
+                "needs_follow_up": follow_up[agent["agent_id"]],
+            }
+
     return {
         "schema_version": COVERAGE_SCHEMA_VERSION,
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
@@ -430,7 +456,7 @@ def build_coverage_document(
             "findings_filed": len(vulnerability_reports),
             "source": "runtime",
         },
-        "completeness": _completeness(run_record, agents, exit_reason),
+        "completeness": _completeness(run_record, agents, exit_reason, gaps, bool(entries)),
         "entries": ledger,
         "gaps": gaps,
     }

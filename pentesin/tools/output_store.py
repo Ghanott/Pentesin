@@ -173,6 +173,7 @@ async def bound_and_store(text: str, *, max_lines: int, max_bytes: int) -> str:
         notice_templates=(_WORKSPACE_SPILL_NOTICE, _TRUNCATION_NOTICE),
     )
     if parts is None:
+        logger.debug("tool_output retention=untrimmed")
         return text
     head, tail, dropped_lines, dropped_bytes = parts
 
@@ -183,6 +184,18 @@ async def bound_and_store(text: str, *, max_lines: int, max_bytes: int) -> str:
             notice = _WORKSPACE_SPILL_NOTICE.format(
                 lines=dropped_lines, bytes=dropped_bytes, path=path
             )
+            logger.info(
+                "tool_output retention=sandbox_copy omitted_lines=%d omitted_bytes=%d path=%r",
+                dropped_lines,
+                dropped_bytes,
+                path,
+            )
             return _join(head, tail, notice)
 
+    logger.warning(
+        "tool_output retention=preview_only reason=%s omitted_lines=%d omitted_bytes=%d",
+        "write_failed" if writer is not None else "no_writer",
+        dropped_lines,
+        dropped_bytes,
+    )
     return _join(head, tail, _TRUNCATION_NOTICE.format(lines=dropped_lines, bytes=dropped_bytes))

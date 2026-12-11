@@ -49,7 +49,7 @@ diffs: same request, different token, unauthorized success.
 
 ## Tips
 
-- Server origins declared in the spec are authorized; the Xray/API scope checks
+- Server origins declared in the spec are authorized; the API scope checks
   enforce scheme and effective port too.
 - Path templates use `{param}`; substitute values learned from the live service
   or credentials explicitly supplied by the user.

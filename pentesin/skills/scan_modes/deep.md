@@ -7,6 +7,15 @@ description: Exhaustive black-box security assessment with full enumeration, dee
 
 Exhaustive black-box web and API assessment. Maximum attack-surface discovery, deep protocol/parser testing, and multi-step vulnerability chaining.
 
+## Dynamic Work Plan Discipline (Deep Mode)
+
+- Start by calling `list_work_plan` to read the initial scope-seeded work items (`origin="initial_scope"`).
+- Keep the plan grounded in target facts: whenever recon or testing reveals concrete new surfaces (subdomains, endpoints, auth/session flows, upload/webhook handlers, hidden JS routes, API schemas), register focused follow-up work items with `add_work_plan_item(..., source_evidence=...)`.
+- **Never populate generic vulnerability templates blindly.** Only add items justified by actual scope or observed target evidence.
+- Keep **work plan** distinct from **coverage**: work plan tracks *work to execute* (`pending` / `in_progress` / `done` / `blocked` / `not_applicable` / `needs_follow_up`); `record_coverage` records the *security assessment conclusion* (`reported` / `no_issue_found` / `ruled_out` / `not_applicable` / `needs_follow_up`).
+- Schedule work by passing `work_item_ids=[...]` to `create_agent`, monitor status via `view_agent_graph` and `list_work_plan`, and handle `[Work plan recovery]` notices whenever a subagent fails, stops, or completes without closing its item (review partial notes/coverage and reassign or close explicitly — never assume unfinished items are `done`).
+- On every `update_work_plan_item` transition, record the responsible agent (`owner_agent_id`/`owner_agent_name`), clear `reason`, and evidence/ledger links (`evidence_ref`, `coverage_entry_id`, `finding_id`): `done` requires both `reason` and an evidence/coverage/finding ref; `blocked`, `not_applicable`, and `needs_follow_up` require `reason`.
+
 ## Phase 1: Exhaustive Reconnaissance & Discovery
 
 - **Subdomain & Host Enumeration**: enumerate subdomains, virtual hosts, and open ports/services across the authorized scope
@@ -23,7 +32,7 @@ Build a complete model of workflows and invariants:
 
 ## Phase 3: Comprehensive Vulnerability Testing
 
-Decompose the target by component and vulnerability class, scaling subagents across discovered surfaces. Use targeted `xray_scan` (`mode="url"`, explicit plugins) on parameterized URLs alongside custom Python sprays.
+Decompose the target by component and vulnerability class, scaling subagents across discovered surfaces.
 
 - **Injection & Execution**: SQLi (`sql_injection`), NoSQLi (`nosql_injection`), XSS (`xss`), SSTI (`ssti`), RCE/command injection (`rce`), XXE (`xxe`), argument injection (`argument_injection`), insecure deserialization (`insecure_deserialization`)
 - **Authentication & Protocols**: JWT manipulation (`authentication_jwt`), OAuth/OIDC flow abuse (`oauth`), GraphQL introspection/batching/aliases (`graphql`), session fixation/reset poisoning, weak credentials (`weak_password_detection`)

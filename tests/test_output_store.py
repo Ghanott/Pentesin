@@ -72,7 +72,7 @@ def test_dropped_line_count_accounts_for_byte_trimming() -> None:
     assert dropped > 200 - 20
 
 
-async def test_bound_and_store_small_output_not_spilled() -> None:
+async def test_bound_and_store_small_output_not_spilled(caplog: pytest.LogCaptureFixture) -> None:
     written: dict[str, str] = {}
 
     async def writer(output_id: str, text: str) -> str | None:
@@ -81,11 +81,13 @@ async def test_bound_and_store_small_output_not_spilled() -> None:
 
     configure_spill_writer(writer)
     text = "just a few lines\nsecond line"
-    assert await bound_and_store(text, max_lines=100, max_bytes=10_000) == text
+    with caplog.at_level("DEBUG", logger="pentesin.tools.output_store"):
+        assert await bound_and_store(text, max_lines=100, max_bytes=10_000) == text
     assert written == {}
+    assert "retention=untrimmed" in caplog.text
 
 
-async def test_bound_and_store_spills_full_output_to_workspace() -> None:
+async def test_bound_and_store_spills_full_output_to_workspace(caplog: pytest.LogCaptureFixture) -> None:
     written: dict[str, str] = {}
 
     async def writer(output_id: str, text: str) -> str | None:
@@ -94,18 +96,23 @@ async def test_bound_and_store_spills_full_output_to_workspace() -> None:
 
     configure_spill_writer(writer)
     text = "\n".join(f"secret-line-{i}" for i in range(1000))
-    bounded = await bound_and_store(text, max_lines=10, max_bytes=1_000_000)
+    with caplog.at_level("INFO", logger="pentesin.tools.output_store"):
+        bounded = await bound_and_store(text, max_lines=10, max_bytes=1_000_000)
 
     assert WORKSPACE_SPILL_DIR in bounded
     assert "exec_command" in bounded
     assert "read_tool_output" not in bounded
-    assert len(bounded.encode("utf-8")) <= 1_000_000
+    assert len(bounded.encode("utf-8")) < len(text.encode("utf-8"))
     assert list(written.values()) == [text]
     stored = next(iter(written.values()))
     assert stored.splitlines() == text.splitlines()
     # A buried line elided from the preview is still present in the spilled file.
     assert "secret-line-500" not in bounded
     assert "secret-line-500" in stored
+    assert bounded.startswith("secret-line-0\n")
+    assert bounded.endswith("secret-line-999")
+    assert "retention=sandbox_copy omitted_lines=990" in caplog.text
+    assert "secret-line-" not in caplog.text
 
 
 async def test_workspace_notice_carries_the_returned_path() -> None:
@@ -120,7 +127,7 @@ async def test_workspace_notice_carries_the_returned_path() -> None:
     assert match is not None, bounded
 
 
-async def test_no_writer_degrades_to_plain_preview() -> None:
+async def test_no_writer_degrades_to_plain_preview(caplog: pytest.LogCaptureFixture) -> None:
     text = "\n".join(f"line-{i}" for i in range(1000))
     bounded = await bound_and_store(text, max_lines=10, max_bytes=1_000_000)
 
@@ -128,9 +135,10 @@ async def test_no_writer_degrades_to_plain_preview() -> None:
     assert WORKSPACE_SPILL_DIR not in bounded
     assert "read_tool_output" not in bounded
     assert len(bounded.encode("utf-8")) <= 1_000_000
+    assert "retention=preview_only reason=no_writer" in caplog.text
 
 
-async def test_writer_failure_degrades_to_plain_preview() -> None:
+async def test_writer_failure_degrades_to_plain_preview(caplog: pytest.LogCaptureFixture) -> None:
     async def failing_writer(_output_id: str, _text: str) -> str | None:
         return None
 
@@ -141,6 +149,7 @@ async def test_writer_failure_degrades_to_plain_preview() -> None:
     assert "truncated" in bounded
     assert WORKSPACE_SPILL_DIR not in bounded
     assert len(bounded.encode("utf-8")) <= 1_000_000
+    assert "retention=preview_only reason=write_failed" in caplog.text
 
 
 async def test_workspace_preview_honours_byte_budget() -> None:

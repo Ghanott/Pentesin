@@ -315,12 +315,6 @@ class IntegrationSettings(BaseSettings):
         alias="POSTMAN_API_KEY",
         repr=False,
     )
-    xray_terms_accepted: bool = Field(
-        default=False,
-        alias="PENTESIN_XRAY_TERMS_ACCEPTED",
-        validation_alias=_pentesin_alias("XRAY_TERMS_ACCEPTED"),
-        description="Operator attests they accepted Chaitin Xray's license and disclaimer",
-    )
 
 
 class ViewerSettings(BaseSettings):

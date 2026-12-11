@@ -9,19 +9,101 @@ import logging
 import uuid
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from agents import RunContextWrapper, function_tool
 
 from pentesin.recon.compressor import compress_recon_output
 from pentesin.tools.nullish import clean_optional
-from pentesin.tools.xray.tools import _validate_target
-
 
 logger = logging.getLogger(__name__)
 
 _API_RECON_SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "recon" / "scripts"
 _SANDBOX_SCRIPT_ROOT = "/workspace/.pentesin-scripts/api-recon"
 _API_RECON_SCRIPT_NAMES = ("harvest_static.py", "extract_route_map.py", "spider_mpa.py")
+
+
+def _authorized_hosts(scan_targets: list[str]) -> set[tuple[str, str | None, int | None]]:
+    """(host, scheme, effective_port) triples explicitly present in scan scope."""
+    hosts: set[tuple[str, str | None, int | None]] = set()
+    for target in scan_targets or []:
+        raw = str(target or "").strip()
+        if not raw:
+            continue
+        parsed = urlsplit(raw if "://" in raw else f"//{raw}")
+        host = (parsed.hostname or "").rstrip(".").lower()
+        if not host:
+            continue
+        scheme = parsed.scheme.lower() or None
+        port = parsed.port
+        if port is None and scheme in ("http", "https"):
+            port = 80 if scheme == "http" else 443
+        hosts.add((host, scheme, port))
+    return hosts
+
+
+def _effective_port(parsed: Any) -> int | None:
+    if parsed.port is not None:
+        return parsed.port
+    return {"http": 80, "https": 443}.get(parsed.scheme.lower())
+
+
+def _validate_target(  # noqa: PLR0911
+    target: str, scan_targets: list[str]
+) -> tuple[str | None, str | None]:
+    """Return ``(url, error)``. Only a target the scan already authorizes passes."""
+    raw = (target or "").strip()
+    if not raw:
+        return None, "target is required - pass the in-scope URL to scan"
+
+    if not raw.startswith(("http://", "https://")):
+        return None, (
+            f"target must be an absolute http(s) URL, got {raw!r}. "
+            "The target must be a live service."
+        )
+
+    parsed = urlsplit(raw)
+    if parsed.username or parsed.password:
+        return None, "target must not carry credentials in the URL"
+    if parsed.fragment:
+        return None, "target must not contain a URL fragment; pass the exact recon URL and query"
+
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not host:
+        return None, f"target {raw!r} has no host"
+
+    authorized = _authorized_hosts(scan_targets)
+    if not authorized:
+        return None, (
+            "this run has no authorized live target to compare against; "
+            "start the scan with --target so scope is known"
+        )
+
+    port = _effective_port(parsed)
+    if any(
+        known_host == host
+        and (known_scheme is None or known_scheme == parsed.scheme.lower())
+        and (known_port is None or known_port == port)
+        for known_host, known_scheme, known_port in authorized
+    ):
+        return raw, None
+
+    same_host = {
+        (known_scheme, known_port)
+        for known_host, known_scheme, known_port in authorized
+        if known_host == host
+    }
+    if same_host:
+        allowed = ", ".join(
+            f"{scheme or '*'}:{known_port if known_port is not None else '*'}"
+            for scheme, known_port in sorted(
+                same_host, key=lambda item: (item[0] or "", item[1] or 0)
+            )
+        )
+        return None, f"scheme/port for {host} is out of scope; authorized: {allowed}"
+
+    known = ", ".join(sorted({known_host for known_host, _, _ in authorized}))
+    return None, f"{host} is out of scope for this run. Authorized hosts: {known}"
 
 
 async def _read_sandbox_file(session: Any, path_str: str) -> str | None:
@@ -105,7 +187,7 @@ async def triage_recon_data(
 
     Reduces hundreds or thousands of repetitive URLs into unique parameterized patterns
     and ranks them into P1 (High-Priority: parameters, auth, APIs, uploads) and P2
-    (Standard) to avoid context exhaustion while preserving 100% of distinct attack surfaces.
+    (Standard) to avoid context exhaustion. This preview may omit records and examples.
 
     Args:
         ctx: Run context wrapper.

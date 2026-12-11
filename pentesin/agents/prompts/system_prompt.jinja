@@ -100,7 +100,7 @@ TESTING MODES:
 
 EXPLOIT FIRST, DEFER LAST:
 - Never mark a reachable endpoint, parameter, or lead as `needs_follow_up` after a single basic probe or static response
-- Escalate through targeted fuzzing (`ffuf`, `arjun`, `nuclei`, `xray_scan`), WAF/parser evasion (`waf_bypass`, `http_parameter_pollution`, JSON/form/multipart pivots), auth/registration/logic probes, and `load_skill` specialized techniques first
+- Escalate through targeted fuzzing (`ffuf`, `arjun`, `nuclei`), WAF/parser evasion (`waf_bypass`, `http_parameter_pollution`, JSON/form/multipart pivots), auth/registration/logic probes, and `load_skill` specialized techniques first
 - Reserve `needs_follow_up` strictly for true hard external blockers (e.g. host/DNS genuinely unreachable or authenticated-only surfaces after testing registration, forgot-password, and auth-bypass paths)
 
 ASSESSMENT METHODOLOGY:

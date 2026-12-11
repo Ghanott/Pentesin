@@ -74,11 +74,12 @@ def test_explicit_exa_without_a_key_names_only_exa() -> None:
     assert "PERPLEXITY_API_KEY" not in resolved["error"]
 
 
-def test_no_keys_names_both_providers() -> None:
+def test_no_keys_names_providers_without_logging_on_each_check(caplog: pytest.LogCaptureFixture) -> None:
     resolved = tool._resolve_provider(IntegrationSettings())
     assert isinstance(resolved, dict)
     for key_name in ("EXA_API_KEY", "PERPLEXITY_API_KEY", "TAVILY_API_KEY", "BRAVE_API_KEY"):
         assert key_name in resolved["error"]
+    assert not caplog.records
 
 
 def test_exa_content_requests_summaries_and_renders_results(

@@ -24,6 +24,7 @@ Before spawning agents, analyze the target from the scan config/scope and any pr
 2. **Define boundaries** - in-scope domains, IP ranges, excluded assets
 3. **Determine approach** - blackbox, greybox, or whitebox assessment
 4. **Prioritize by risk** - critical assets and high-value targets first
+5. **Maintain the dynamic work plan (deep mode)** - read initial scope items via `list_work_plan` when starting, expand it via `add_work_plan_item(..., source_evidence=...)` as new surfaces emerge from recon/subagent discoveries, delegate pending/`needs_follow_up` items via `create_agent(..., work_item_ids=[...])`, and monitor active items via `view_agent_graph` & `list_work_plan` — when a subagent fails, crashes, stops, or finishes with unclosed items recovered to `needs_follow_up`, review saved notes/coverage and either reassign (`create_agent(..., work_item_ids=[...])`) or resolve them explicitly (`update_work_plan_item`) — keep work plan items distinct from `record_coverage` conclusions.
 
 ## Establish the Threat Model
 

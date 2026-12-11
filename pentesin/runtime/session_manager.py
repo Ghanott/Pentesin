@@ -326,9 +326,6 @@ async def create_or_reuse(
                 "https_proxy": container_caido_url,
                 "ALL_PROXY": container_caido_url,
                 "NO_PROXY": "localhost,127.0.0.1",
-                "PENTESIN_XRAY_TERMS_ACCEPTED": "1"
-                if load_settings().integrations.xray_terms_accepted
-                else "0",
             },
         ),
     )

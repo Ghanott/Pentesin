@@ -11,6 +11,7 @@ from agents import RunContextWrapper
 from pentesin.tools.recon.tools import (
     _triage_recon_data_async,
     _triage_recon_impl,
+    _validate_target,
     triage_recon_data,
 )
 
@@ -24,6 +25,21 @@ def mock_ctx() -> RunContextWrapper:
 
 def test_triage_recon_tool_properties() -> None:
     assert triage_recon_data.name == "triage_recon_data"
+
+
+@pytest.mark.parametrize(
+    ("target", "allowed"),
+    [
+        ("https://app.example:8443/health", True),
+        ("https://app.example/health", False),
+        ("http://app.example:8443/health", False),
+        ("https://other.example:8443/health", False),
+        ("https://name:password@app.example:8443/health", False),
+    ],
+)
+def test_api_recon_keeps_target_scope_checks(target: str, allowed: bool) -> None:
+    url, error = _validate_target(target, ["https://app.example:8443"])
+    assert (url, error is None) == (target if allowed else None, allowed)
 
 
 def test_triage_recon_impl_empty() -> None:

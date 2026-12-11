@@ -266,7 +266,6 @@ def _resolve_provider(  # noqa: PLR0911 - each provider/missing-key case needs i
 
 
 def _not_configured_error(missing: str) -> dict[str, Any]:
-    logger.warning("web_search invoked without %s configured", missing)
     return {
         "success": False,
         "error": (

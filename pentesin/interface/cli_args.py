@@ -213,7 +213,7 @@ Examples:
         default=False,
         help=(
             "Enable smart recon: deduplicate parameterized URLs and summarize crawler/fuzzer "
-            "outputs to conserve agent context window without skipping targets."
+            "outputs to conserve agent context. Summaries can omit details."
         ),
     )
 

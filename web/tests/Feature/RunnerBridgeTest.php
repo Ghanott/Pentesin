@@ -104,4 +104,41 @@ class RunnerBridgeTest extends TestCase
         $this->withToken('test-runner-token')->postJson(route('runner.heartbeat', $scan), ['lease_token' => $lease])->assertOk();
         $this->assertTrue($scan->fresh()->lease_expires_at->greaterThan(now()->addSeconds(360)));
     }
+
+    public function test_runner_can_store_and_owner_can_download_work_plan_artifact(): void
+    {
+        config(['pentesin.runner_token' => 'test-runner-token']);
+        $user = User::factory()->create();
+        $scan = Scan::create([
+            'kind' => 'scan',
+            'target' => 'https://deep.example',
+            'mode' => 'deep',
+            'status' => 'running',
+            'user_id' => $user->id,
+            'llm_snapshot' => ['model' => 'openai/test'],
+            'findings' => [],
+            'lease_token' => 'lease-wp',
+            'lease_expires_at' => now()->addMinute(),
+        ]);
+
+        $planBytes = json_encode(['ledger_role' => 'work_plan', 'items' => [['item_id' => 'wp_1', 'status' => 'pending']]], JSON_THROW_ON_ERROR);
+        $this->withToken('test-runner-token')
+            ->postJson("/api/internal/runner/v1/scans/{$scan->id}/artifacts/work_plan.json", [
+                'lease_token' => 'lease-wp',
+                'content_base64' => base64_encode($planBytes),
+            ])
+            ->assertOk()
+            ->assertJson(['stored' => true, 'name' => 'work_plan.json']);
+
+        $this->withToken('test-runner-token')
+            ->postJson(route('runner.heartbeat', $scan), [
+                'lease_token' => 'lease-wp',
+                'artifacts' => ['work_plan.json', 'coverage.json'],
+            ])
+            ->assertOk();
+
+        $this->actingAs($user)
+            ->get(route('scans.artifacts', ['scan' => $scan, 'name' => 'work_plan.json']))
+            ->assertOk();
+    }
 }

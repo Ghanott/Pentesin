@@ -705,6 +705,8 @@
         .badge-safe { background: var(--c-safe-bg); color: var(--c-safe); border-color: var(--c-safe-border); }
         .badge-followup { background: var(--c-warn-bg); color: var(--c-warn); border-color: var(--c-warn-border); }
         .badge-na { background: var(--c-na-bg); color: var(--c-na); border-color: var(--c-na-border); }
+        .badge-pending { background: #f1f5f9; color: #334155; border-color: #cbd5e1; }
+        .badge-progress { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 
         .outcome-sub {
             font-size: 10.5px;
@@ -989,7 +991,7 @@
                 </div>
             @elseif(! empty($caveats) || ! $isComplete)
                 <div class="notice-box is-warn">
-                    <strong>{{ $isEn ? 'Assessment Completeness Caveats:' : 'Catatan Kelengkapan Pengujian:' }}</strong>
+                    <strong>{{ $isEn ? 'Partial assessment' : 'Pengujian parsial' }}</strong>
                     @if(! empty($completeness['exit_reason']))
                         <span>({{ $completeness['exit_reason'] }})</span>
                     @endif
@@ -1164,6 +1166,9 @@
                                     <th>{{ $isEn ? 'Agent' : 'Agen' }}</th>
                                     <th>{{ $isEn ? 'Status' : 'Status' }}</th>
                                     <th>{{ $isEn ? 'Modules' : 'Modul' }}</th>
+                                    @if($scan->mode === 'deep')
+                                        <th>{{ $isEn ? 'Coverage records' : 'Catatan cakupan' }}</th>
+                                    @endif
                                 </tr>
                             </thead>
                             <tbody>
@@ -1178,6 +1183,16 @@
                                         </td>
                                         <td class="agent-cell">{{ strtoupper((string) ($agent['status'] ?? 'done')) }}</td>
                                         <td class="evidence-text">{{ $agentSkills !== '' ? $agentSkills : '—' }}</td>
+                                        @if($scan->mode === 'deep')
+                                            <td>
+                                                @if(is_array($agent['coverage_counts'] ?? null))
+                                                    {{ (int) ($agent['coverage_counts']['recorded'] ?? 0) }} {{ $isEn ? 'recorded' : 'tercatat' }}<br>
+                                                    {{ (int) ($agent['coverage_counts']['needs_follow_up'] ?? 0) }} {{ $isEn ? 'need follow-up' : 'perlu tindak lanjut' }}
+                                                @else
+                                                    {{ $isEn ? 'Unavailable' : 'Tidak tersedia' }}
+                                                @endif
+                                            </td>
+                                        @endif
                                     </tr>
                                 @endforeach
                             </tbody>
@@ -1224,6 +1239,80 @@
                 </div>
             </div>
         </section>
+
+        @if(! empty($workPlanItems))
+            {{-- Section 4B: Dynamic Work Plan Execution Ledger (Separate from Coverage Matrix) --}}
+            <section class="report-section">
+                <div class="section-heading">
+                    <h2>{{ $isEn ? 'Dynamic Work Plan Execution (Separate from Coverage Ledger)' : 'Rencana Kerja Dinamis (Terpisah dari Coverage Ledger)' }}</h2>
+                    <span class="section-code">WORK-PLAN</span>
+                </div>
+                <p style="font-size:12px;color:var(--c-muted);margin-bottom:14px;">
+                    {{ $isEn
+                        ? 'Tracks execution tasks, responsible agents, status transitions, and evidence pointers. Final security verification conclusions remain in the Coverage Matrix (Section 2).'
+                        : 'Mencatat daftar pekerjaan yang perlu atau telah dijalankan beserta penanggung jawab, alasan, dan rujukan bukti. Kesimpulan hasil uji keamanan tetap berada terpisah di Matriks Coverage (Bagian 2).' }}
+                </p>
+                @php
+                    $wpStatusMeta = fn (string $st): array => match ($st) {
+                        'done' => ['badge' => 'badge-safe', 'label' => $isEn ? 'DONE' : 'SELESAI'],
+                        'in_progress' => ['badge' => 'badge-progress', 'label' => $isEn ? 'IN PROGRESS' : 'SEDANG DIKERJAKAN'],
+                        'blocked' => ['badge' => 'badge-vuln', 'label' => $isEn ? 'BLOCKED' : 'TERHAMBAT'],
+                        'not_applicable' => ['badge' => 'badge-na', 'label' => $isEn ? 'NOT APPLICABLE' : 'TIDAK BERLAKU'],
+                        'needs_follow_up' => ['badge' => 'badge-followup', 'label' => $isEn ? 'NEEDS FOLLOW-UP' : 'PERLU TINDAK LANJUT'],
+                        default => ['badge' => 'badge-pending', 'label' => $isEn ? 'PENDING' : 'BELUM DIKERJAKAN'],
+                    };
+                @endphp
+                <table class="va-table">
+                    <thead>
+                        <tr>
+                            <th style="width:76px">ID</th>
+                            <th style="width:28%">{{ $isEn ? 'Task Item & Target Surface' : 'Item Kerja & Permukaan Target' }}</th>
+                            <th style="width:15%">{{ $isEn ? 'Status' : 'Status' }}</th>
+                            <th style="width:16%">{{ $isEn ? 'Assigned Agent' : 'Penanggung Jawab' }}</th>
+                            <th>{{ $isEn ? 'Reason & Evidence / Coverage Links' : 'Alasan & Rujukan Bukti / Coverage' }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($workPlanItems as $wp)
+                            @php
+                                $wpSt = (string) ($wp['status'] ?? 'pending');
+                                $wpMeta = $wpStatusMeta($wpSt);
+                                $wpRefs = is_array($wp['evidence_refs'] ?? null) ? $wp['evidence_refs'] : [];
+                                $wpCov = is_array($wp['coverage_entry_ids'] ?? null) ? $wp['coverage_entry_ids'] : [];
+                                $wpFind = is_array($wp['finding_ids'] ?? null) ? $wp['finding_ids'] : [];
+                            @endphp
+                            <tr>
+                                <td class="agent-cell">
+                                    {{ $wp['item_id'] ?? '—' }}
+                                    <span class="source-tag">{{ $wp['origin'] ?? 'scope' }}</span>
+                                </td>
+                                <td>
+                                    <div style="font-weight:600;color:var(--c-ink)">{{ $wp['title'] ?? '—' }}</div>
+                                    <div class="surface-name" style="margin-top:3px">{{ $wp['surface'] ?? '—' }}</div>
+                                </td>
+                                <td><span class="outcome-badge {{ $wpMeta['badge'] }}">{{ $wpMeta['label'] }}</span></td>
+                                <td class="agent-cell">
+                                    {{ $wp['owner_agent_name'] ?? ($wp['owner_agent_id'] ?? '—') }}
+                                    @if(! empty($wp['discovered_by']))
+                                        <span class="source-tag">{{ $isEn ? 'by' : 'oleh' }} {{ $wp['discovered_by'] }}</span>
+                                    @endif
+                                </td>
+                                <td>
+                                    <div class="evidence-text">{{ trim((string) ($wp['reason'] ?? '')) !== '' ? $wp['reason'] : ($wp['source_evidence'] ?? '—') }}</div>
+                                    @if(! empty($wpRefs) || ! empty($wpCov) || ! empty($wpFind))
+                                        <div class="history-chip">
+                                            @if(! empty($wpRefs)) {{ $isEn ? 'Refs:' : 'Bukti:' }} {{ implode(', ', $wpRefs) }} @endif
+                                            @if(! empty($wpCov)) · Coverage: {{ implode(', ', $wpCov) }} @endif
+                                            @if(! empty($wpFind)) · Findings: {{ implode(', ', $wpFind) }} @endif
+                                        </div>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </section>
+        @endif
 
         {{-- Section 5: Boundaries & Disclaimer --}}
         <section class="report-section">

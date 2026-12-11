@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from agents import RunConfig
-from agents.exceptions import MaxTurnsExceeded
+from agents.exceptions import MaxTurnsExceeded, ModelRefusalError
 from agents.items import MessageOutputItem
 from agents.memory import SQLiteSession
 from agents.run_config import CallModelData, ModelInputData
@@ -885,39 +885,49 @@ async def test_structured_provider_refusal_fails_interactive_agent(
 
 
 @pytest.mark.asyncio
-async def test_structured_provider_refusal_fails_noninteractive_child(
+@pytest.mark.parametrize("sdk_error", [False, True])
+async def test_provider_refusal_notifies_parent_of_noninteractive_child(
     tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
+    sdk_error: bool,
 ) -> None:
     refusal = "This request was blocked under the provider's usage policy."
     stream = _StructuredRefusalStream(refusal)
-    monkeypatch.setattr(
-        "pentesin.core.execution.Runner.run_streamed", lambda *_args, **_kwargs: stream
-    )
+    if sdk_error:
+        stream.run_loop_exception = ModelRefusalError(refusal)
+    run_streamed = MagicMock(return_value=stream)
+    monkeypatch.setattr("pentesin.core.execution.Runner.run_streamed", run_streamed)
     coordinator = AgentCoordinator()
     await coordinator.register("root", "pentesin", parent_id=None)
     await coordinator.register("child", "recon", parent_id="root")
     session = SQLiteSession("root", tmp_path / "agents.db")
     await coordinator.attach_runtime("root", session=session)
 
-    result = await execution._run_cycle(
-        MagicMock(),
-        coordinator,
-        "child",
-        input_data="task",
-        run_config=MagicMock(),
-        context={"parent_id": "root"},
-        max_turns=5,
-        session=None,
-        interactive=False,
-        event_sink=None,
-        hooks=None,
-    )
+    with pytest.raises(ModelRefusalError) if sdk_error else contextlib.nullcontext():
+        result = await execution._run_cycle(
+            MagicMock(),
+            coordinator,
+            "child",
+            input_data="task",
+            run_config=MagicMock(),
+            context={"parent_id": "root"},
+            max_turns=5,
+            session=None,
+            interactive=False,
+            event_sink=None,
+            hooks=None,
+        )
+        assert result is None
 
-    assert result is None
+    assert run_streamed.call_count == 1
     assert coordinator.statuses["child"] == "failed"
-    assert coordinator.errors["child"] == refusal
-    assert coordinator.pending_counts.get("root", 0) > 0
+    assert refusal in coordinator.errors["child"]
+    [message] = coordinator.runtimes["root"].mailbox
+    assert message["type"] == "failed"
+    assert message["priority"] == "high"
+    assert "The model provider withheld its response" in message["content"]
+    assert "unfinished work as partial" in message["content"]
+    assert refusal not in message["content"]
     session.close()
 
 

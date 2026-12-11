@@ -331,4 +331,94 @@ class ArtexAdaptationFeatureTest extends TestCase
             ->get(route('scans.va-report', $scan))
             ->assertNotFound();
     }
+
+    public function test_va_report_renders_work_plan_statuses_separately_from_coverage_ledger(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create();
+        $profile = LlmProfile::create([
+            'user_id' => $user->id,
+            'name' => 'Default',
+            'model' => 'openai/gpt-4o',
+            'api_base' => 'https://api.openai.com/v1',
+            'api_key' => 'sk-test',
+        ]);
+
+        $scan = Scan::create([
+            'user_id' => $user->id,
+            'target' => 'https://deep.example.com',
+            'mode' => 'deep',
+            'kind' => 'scan',
+            'status' => 'completed',
+            'llm_profile_id' => $profile->id,
+            'llm_snapshot' => $profile->runnerProfile(),
+            'artifacts' => ['coverage.json', 'work_plan.json'],
+            'findings' => [],
+        ]);
+
+        Storage::disk('local')->put("pentesin_runs/web-{$scan->id}/coverage.json", json_encode([
+            'schema_version' => 1,
+            'entries' => [
+                [
+                    'surface' => '/api/health',
+                    'risk_area' => 'Info Disclosure',
+                    'outcome' => 'no_issue_found',
+                    'evidence' => 'Only returns {ok: true}.',
+                    'recorded_by' => 'Recon Bot',
+                ],
+            ],
+            'gaps' => [],
+        ], JSON_THROW_ON_ERROR));
+
+        Storage::disk('local')->put("pentesin_runs/web-{$scan->id}/work_plan.json", json_encode([
+            'schema_version' => 1,
+            'ledger_role' => 'work_plan',
+            'items' => [
+                [
+                    'item_id' => 'wp_001',
+                    'title' => 'Verify admin API role checks',
+                    'surface' => '/api/admin/users',
+                    'origin' => 'discovered',
+                    'status' => 'blocked',
+                    'owner_agent_name' => 'Auth Specialist',
+                    'discovered_by' => 'Root Agent',
+                    'reason' => 'WAF blocked automated bursts from sandbox IP',
+                    'evidence_refs' => ['note:04'],
+                    'coverage_entry_ids' => ['cov-999'],
+                ],
+                [
+                    'item_id' => 'wp_002',
+                    'title' => 'Test health endpoint telemetry',
+                    'surface' => '/api/health',
+                    'origin' => 'initial_scope',
+                    'status' => 'done',
+                    'owner_agent_name' => 'Recon Bot',
+                    'discovered_by' => 'System Scope Seeder',
+                    'reason' => 'Checked headers and response fields',
+                    'evidence_refs' => ['exchange:10'],
+                    'coverage_entry_ids' => ['cov-100'],
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $this->actingAs($user)
+            ->get(route('scans.va-report', $scan))
+            ->assertOk()
+            ->assertSee('Rencana Kerja Dinamis (Terpisah dari Coverage Ledger)')
+            ->assertSee('Verify admin API role checks')
+            ->assertSee('TERHAMBAT')
+            ->assertSee('SELESAI')
+            ->assertSee('Auth Specialist')
+            ->assertSee('WAF blocked automated bursts from sandbox IP')
+            ->assertSee('note:04')
+            ->assertSee('cov-999');
+
+        $this->actingAs($user)
+            ->get(route('scans.va-report', ['scan' => $scan, 'lang' => 'en']))
+            ->assertOk()
+            ->assertSee('Dynamic Work Plan Execution (Separate from Coverage Ledger)')
+            ->assertSee('BLOCKED')
+            ->assertSee('DONE');
+    }
 }

@@ -488,6 +488,7 @@ def _render_jsonl_summary(
                 "### [Smart Recon] Nuclei Structured Summary",
                 f"- **Total Matches:** {len(nuclei_hits)}",
                 *nuclei_hits[:60],
+                *_omitted_rows(len(nuclei_hits), 60),
             ]
         )
     if httpx_hosts:
@@ -496,6 +497,7 @@ def _render_jsonl_summary(
                 "### [Smart Recon] httpx Structured Summary",
                 f"- **Live Endpoints:** {len(httpx_hosts)}",
                 *httpx_hosts[:60],
+                *_omitted_rows(len(httpx_hosts), 60),
             ]
         )
     if not (bbot_in_scope or bbot_intel):
@@ -508,10 +510,16 @@ def _render_jsonl_summary(
     if bbot_in_scope:
         lines.append("\n#### In-Scope Assets & Signals:")
         lines.extend(bbot_in_scope[:50])
+        lines.extend(_omitted_rows(len(bbot_in_scope), 50))
     if bbot_intel:
         lines.append("\n#### External Intel (`scope_distance != 0` — intel only):")
         lines.extend(bbot_intel[:20])
+        lines.extend(_omitted_rows(len(bbot_intel), 20))
     return "\n".join(lines)
+
+
+def _omitted_rows(count: int, limit: int) -> list[str]:
+    return [f"- [... {count - limit} records omitted from this preview ...]"] if count > limit else []
 
 
 def _parse_jsonl_scanner(stripped: str) -> str | None:
@@ -541,7 +549,10 @@ def _parse_jsonl_scanner(stripped: str) -> str | None:
                 is_in_scope, formatted = parsed_bbot
                 (bbot_in_scope if is_in_scope else bbot_intel).append(formatted)
 
-    return _render_jsonl_summary(nuclei_hits, httpx_hosts, bbot_in_scope, bbot_intel)
+    summary = _render_jsonl_summary(nuclei_hits, httpx_hosts, bbot_in_scope, bbot_intel)
+    if summary is not None and sum(map(bool, (nuclei_hits, httpx_hosts, bbot_in_scope or bbot_intel))) > 1:
+        summary += "\n- Mixed scanner output: this preview omits records from other scanner types."
+    return summary
 
 
 def parse_structured_scanner_output(text: str) -> str | None:
@@ -606,7 +617,7 @@ def compress_recon_output(text: str, *, sample_limit: int = 2) -> str:
             output_lines.append(f"- `{pat.pattern_key}` {count_info}{params_info}")
             output_lines.extend(f"  * Sample: `{s}`" for s in pat.sample_urls)
         if len(p1) > 35:
-            output_lines.append(f"  * [... {len(p1) - 35} more P1 patterns in database ...]")
+            output_lines.append(f"  * [... {len(p1) - 35} P1 patterns omitted from this preview ...]")
         output_lines.append("")
 
     if p2:
@@ -617,12 +628,9 @@ def compress_recon_output(text: str, *, sample_limit: int = 2) -> str:
             if pat.sample_urls:
                 output_lines.append(f"  * Sample: `{pat.sample_urls[0]}`")
         if len(p2) > 20:
-            output_lines.append(f"  * [... {len(p2) - 20} more P2 patterns in database ...]")
+            output_lines.append(f"  * [... {len(p2) - 20} P2 patterns omitted from this preview ...]")
         output_lines.append("")
 
-    output_lines.append(
-        "💡 *Smart Recon Note: 100% of distinct parameter combinations and unique endpoints are "
-        "preserved above. Focus exploitation on P1 targets first.*"
-    )
+    output_lines.append("*This preview groups patterns and limits examples. It is not a coverage record.*")
 
     return "\n".join(output_lines)

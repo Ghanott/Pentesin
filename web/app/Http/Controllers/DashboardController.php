@@ -386,6 +386,18 @@ class DashboardController extends Controller
             'caveats' => [],
         ];
 
+        $workPlan = null;
+        $workPlanPath = "pentesin_runs/web-{$scan->id}/work_plan.json";
+        if (Storage::disk('local')->exists($workPlanPath)) {
+            $decodedPlan = json_decode((string) Storage::disk('local')->get($workPlanPath), true);
+            if (is_array($decodedPlan)) {
+                $workPlan = $decodedPlan;
+            }
+        }
+        $workPlanItems = is_array($workPlan['items'] ?? null)
+            ? array_values(array_filter($workPlan['items'], 'is_array'))
+            : [];
+
         return view('va-report', [
             'scan' => $scan,
             'lang' => $lang,
@@ -393,11 +405,13 @@ class DashboardController extends Controller
             'coverage' => $coverage,
             'entries' => $entries,
             'outcomes' => $outcomes,
-            'findings' => $findings,
             'agents' => $agents,
             'skillsExercised' => $skillsExercised,
             'gaps' => $gaps,
             'completeness' => $completeness,
+            'findings' => $findings,
+            'workPlan' => $workPlan,
+            'workPlanItems' => $workPlanItems,
         ]);
     }
 
@@ -1280,7 +1294,7 @@ class DashboardController extends Controller
         $events = $scan->events()->where('id', '>', $after)->orderBy('id')->limit(200)->get(['id', 'source_id', 'version', 'agent_id', 'type', 'data', 'created_at']);
 
         return response()->json([
-            'scan' => $scan->only(['id', 'target', 'instruction', 'status', 'phase', 'error', 'test_result', 'started_at', 'finished_at', 'artifacts', 'total_tokens', 'llm_usage']) + ['artifacts' => array_intersect($scan->artifacts ?? [], ['penetration_test_report.md', 'vulnerabilities.json', 'findings.sarif', 'coverage.json'])],
+            'scan' => $scan->only(['id', 'target', 'instruction', 'status', 'phase', 'error', 'test_result', 'started_at', 'finished_at', 'artifacts', 'total_tokens', 'llm_usage']) + ['artifacts' => array_intersect($scan->artifacts ?? [], ['penetration_test_report.md', 'vulnerabilities.json', 'findings.sarif', 'coverage.json', 'work_plan.json'])],
             'agents' => $scan->agents()->orderBy('id')->get()->map(fn ($agent) => ['id' => $agent->agent_id, 'parent_id' => $agent->parent_id, 'name' => $agent->name, 'status' => $agent->status, 'created_at' => $agent->created_at]),
             'events' => $events,
             'cursor' => $events->last()?->id ?? $after,
@@ -1441,7 +1455,7 @@ class DashboardController extends Controller
 
     public function storeArtifact(Request $request, Scan $scan, string $name): JsonResponse
     {
-        abort_unless(in_array($name, ['penetration_test_report.md', 'vulnerabilities.json', 'findings.sarif', 'coverage.json', 'report_narratives.json'], true), 404);
+        abort_unless(in_array($name, ['penetration_test_report.md', 'vulnerabilities.json', 'findings.sarif', 'coverage.json', 'work_plan.json', 'report_narratives.json'], true), 404);
         $data = $request->validate(['lease_token' => ['required', 'string'], 'content_base64' => ['required', 'string', 'max:1400000']]);
         $bytes = base64_decode($data['content_base64'], true);
         abort_if($bytes === false || strlen($bytes) > 1_000_000, 413);
@@ -1463,7 +1477,7 @@ class DashboardController extends Controller
     public function artifact(Request $request, Scan $scan, string $name): StreamedResponse
     {
         abort_unless($scan->user_id === $request->user()->id, 404);
-        abort_unless(in_array($name, ['penetration_test_report.md', 'vulnerabilities.json', 'findings.sarif', 'coverage.json', 'report_narratives.json'], true) && in_array($name, $scan->artifacts ?? [], true), 404);
+        abort_unless(in_array($name, ['penetration_test_report.md', 'vulnerabilities.json', 'findings.sarif', 'coverage.json', 'work_plan.json', 'report_narratives.json'], true) && in_array($name, $scan->artifacts ?? [], true), 404);
         $path = "pentesin_runs/web-{$scan->id}/{$name}";
         abort_unless(Storage::disk('local')->exists($path), 404);
 

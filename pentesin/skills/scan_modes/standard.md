@@ -29,7 +29,7 @@ Map how the application enforces rules before spraying payloads:
 
 ## Phase 3: Systematic Vulnerability Testing
 
-Spawn focused subagents per surface and vulnerability class. When recon uncovers specific URLs with query parameters or form inputs, use `xray_scan` (`mode="url"`) with targeted plugins alongside manual/scripted testing.
+Spawn focused subagents per surface and vulnerability class.
 
 - **Access Control & Authz**: IDOR/BOLA (`idor`), broken function-level authorization (`broken_function_level_authorization`), mass assignment (`mass_assignment`)
 - **Authentication & Session**: login bypass, JWT tampering (`authentication_jwt`), OAuth redirect/state flaws (`oauth`), password reset flaws

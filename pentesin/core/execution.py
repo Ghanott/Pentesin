@@ -14,7 +14,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any, cast
 
 from agents import ItemHelpers, MessageOutputItem, RunConfig, Runner
-from agents.exceptions import AgentsException, MaxTurnsExceeded, UserError
+from agents.exceptions import AgentsException, MaxTurnsExceeded, ModelRefusalError, UserError
 from agents.sandbox.errors import ExecTransportError
 from openai import (
     APIConnectionError,
@@ -407,6 +407,7 @@ async def spawn_child_agent(
     task: str,
     skills: list[str],
     parent_history: list[Any],
+    child_id: str | None = None,
     event_sink: StreamEventSink | None = None,
     hooks: RunHooks[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -414,10 +415,12 @@ async def spawn_child_agent(
     if not isinstance(parent_id, str):
         raise TypeError("Parent agent_id missing from context")
 
-    child_id = uuid.uuid4().hex[:8]
+    resolved_child_id = (
+        child_id.strip() if isinstance(child_id, str) and child_id.strip() else uuid.uuid4().hex[:8]
+    )
     child_agent = factory(name=name, skills=skills)
     await coordinator.register(
-        child_id,
+        resolved_child_id,
         name,
         parent_id,
         task=task,
@@ -433,13 +436,13 @@ async def spawn_child_agent(
         max_turns=max_turns,
         interactive=interactive,
         child_agent=child_agent,
-        child_id=child_id,
+        child_id=resolved_child_id,
         name=name,
         parent_id=parent_id,
         task=task,
         initial_input=child_initial_input(
             name=name,
-            child_id=child_id,
+            child_id=resolved_child_id,
             parent_id=parent_id,
             task=task,
             parent_history=parent_history,
@@ -450,10 +453,10 @@ async def spawn_child_agent(
 
     return {
         "success": True,
-        "agent_id": child_id,
+        "agent_id": resolved_child_id,
         "name": name,
         "parent_id": parent_id,
-        "message": f"Spawned '{name}' ({child_id}) running in parallel.",
+        "message": f"Spawned '{name}' ({resolved_child_id}) running in parallel.",
     }
 
 
@@ -532,10 +535,18 @@ async def respawn_subagents(
                 parent_id or "-",
                 len(md.get("task", "")),
             )
-        except Exception:
+        except Exception as exc:
             logger.exception("respawn %s failed; marking crashed", child_id)
+            err_detail = f"Respawn failed during resume: {exc}"
             with contextlib.suppress(Exception):
-                await coordinator.set_status(child_id, "crashed")
+                await coordinator.set_status(child_id, "crashed", error=err_detail)
+            with contextlib.suppress(Exception):
+                await notify_parent_on_terminal(
+                    coordinator,
+                    child_id,
+                    "crashed",
+                    error=RuntimeError(err_detail),
+                )
 
 
 _INTERACTIVE_TOOL_RECOVERY_LIMIT = 3
@@ -791,7 +802,7 @@ async def _run_cycle_parked(
     except Exception as exc:
         logger.exception("error escaped the run cycle for %s; parking as failed", agent_id)
         await coordinator.set_status(agent_id, "failed", error=request_log.failure_text(exc))
-        await notify_parent_on_terminal(coordinator, agent_id, "failed")
+        await notify_parent_on_terminal(coordinator, agent_id, "failed", error=exc)
         return None
 
 
@@ -965,7 +976,7 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
                 await coordinator.set_status(
                     agent_id, "failed", error=request_log.failure_text(exc)
                 )
-                await notify_parent_on_terminal(coordinator, agent_id, "failed")
+                await notify_parent_on_terminal(coordinator, agent_id, "failed", error=exc)
                 return None
             if isinstance(exc, MaxTurnsExceeded):
                 status: Status = "stopped"
@@ -979,7 +990,7 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
             # report, and the parent would otherwise wait out its timeout on a message
             # the dead child can no longer send.
             await coordinator.set_status(agent_id, status, error=request_log.failure_text(exc))
-            await notify_parent_on_terminal(coordinator, agent_id, status)
+            await notify_parent_on_terminal(coordinator, agent_id, status, error=exc)
             if not interactive:
                 raise
             return None
@@ -1099,8 +1110,8 @@ _TERMINAL_NOTICE = {
     ),
     "failed": (
         "[Agent failed] {name} ({agent_id}) stopped with an error and will not "
-        "send a completion report. Stop waiting on this child unless you want to "
-        "message it again."
+        "send a completion report. Stop waiting on this child. Review its saved notes, "
+        "coverage, and findings, and account for any unfinished work as partial."
     ),
     "stopped": (
         "[Agent stopped] {name} ({agent_id}) was stopped before finishing (turn limit "
@@ -1144,24 +1155,73 @@ async def notify_parent_on_terminal(
     coordinator: AgentCoordinator,
     agent_id: str,
     status: str,
+    *,
+    error: BaseException | None = None,
+    pre_recovered: list[dict[str, str]] | None = None,
+    pre_recovery_error: Any = None,
 ) -> None:
+    from pentesin.tools.work_plan.tools import WorkPlanRecoveryError, recover_work_items_for_agent
+
     template = _TERMINAL_NOTICE.get(status)
     if template is None:
         return
     async with coordinator._lock:
         parent = coordinator.parent_of.get(agent_id)
         name = coordinator.names.get(agent_id, agent_id)
+        recorded_error = coordinator.errors.get(agent_id, "")
+    detail = str(error) if error is not None else recorded_error
+    recovered: list[dict[str, str]] = list(pre_recovered) if pre_recovered is not None else []
+    recovery_error: WorkPlanRecoveryError | None = (
+        pre_recovery_error if isinstance(pre_recovery_error, WorkPlanRecoveryError) else None
+    )
+    if pre_recovered is None and recovery_error is None:
+        try:
+            recovered = recover_work_items_for_agent(
+                agent_id=agent_id,
+                agent_name=name,
+                agent_status=status,
+                detail=detail,
+            )
+        except WorkPlanRecoveryError as exc:
+            recovery_error = exc
     if parent is None:
         return
     if not await coordinator.claim_parent_notice(agent_id):
         return
+    content = template.format(name=name, agent_id=agent_id)
+    if isinstance(error, ProviderRefusalError | ModelRefusalError):
+        content += (
+            " The model provider withheld its response."
+            " Leave the refused operation incomplete."
+        )
+    if recovered:
+        recovered_list = "\n".join(
+            f"- {item['item_id']} ({item['surface']}): {item['title']}" for item in recovered
+        )
+        content += (
+            f"\n\n[Work plan recovery] The following work item(s) held by {name} ({agent_id}) "
+            "were marked 'needs_follow_up' for review or reassignment "
+            "(never silently completed):\n"
+            f"{recovered_list}"
+        )
+    if recovery_error is not None:
+        failed_list = "\n".join(
+            f"- {item['item_id']} ({item['surface']}): {item['title']}"
+            for item in recovery_error.items
+        )
+        content += (
+            f"\n\n[Work plan recovery FAILED] Could not persist recovery for work item(s) "
+            f"held by {name} ({agent_id}) ({recovery_error.cause}). These items remain marked "
+            "'in_progress' in the work plan and need manual inspection:\n"
+            f"{failed_list}"
+        )
     await coordinator.send(
         parent,
         {
             "from": agent_id,
             "type": status,
             "priority": "high",
-            "content": template.format(name=name, agent_id=agent_id),
+            "content": content,
         },
         interrupt=False,
     )

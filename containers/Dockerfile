@@ -196,26 +196,6 @@ RUN set -eux; \
 
 RUN curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
 
-# Pinned: the scanner's own plugin behaviour is part of the product, so a
-# surprise upstream release should not silently change scan results between
-# builds. The checksums are the ones published in the release's sha256.txt.
-ARG XRAY_VERSION=1.9.11
-ARG XRAY_SHA256_AMD64=f4cc4dc1cb10842c3bc2cee584b9c6030301e06c23915443c7cd88f20bbdc8ce
-ARG XRAY_SHA256_ARM64=66d4eb95c813afd57bd1f76ac6b9087b8562e87c2c3128ef119afffc5dd031c1
-RUN set -eux; \
-    ARCH="$(uname -m)"; \
-    case "$ARCH" in \
-        x86_64) XRAY_ARCH="amd64"; XRAY_SHA256="${XRAY_SHA256_AMD64}" ;; \
-        aarch64|arm64) XRAY_ARCH="arm64"; XRAY_SHA256="${XRAY_SHA256_ARM64}" ;; \
-        *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL "https://github.com/chaitin/xray/releases/download/${XRAY_VERSION}/xray_linux_${XRAY_ARCH}.zip" -o /tmp/xray.zip; \
-    echo "${XRAY_SHA256}  /tmp/xray.zip" | sha256sum -c -; \
-    unzip -q /tmp/xray.zip -d /tmp/xray-extract; \
-    install -m 0755 "/tmp/xray-extract/xray_linux_${XRAY_ARCH}" /usr/local/bin/xray; \
-    rm -rf /tmp/xray.zip /tmp/xray-extract; \
-    xray -version
-
 RUN apt-get install -y wapiti
 
 USER pentester

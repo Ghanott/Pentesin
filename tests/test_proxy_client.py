@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from caido_sdk_client.errors import OperationUserError
+from gql.transport.exceptions import TransportQueryError
 
 from pentesin.runtime.caido_handle import CaidoBootstrapHandle
 from pentesin.tools.proxy import caido_api, tools
@@ -261,3 +262,19 @@ def test_err_logs_caido_errors_as_warnings(caplog: pytest.LogCaptureFixture) -> 
 
     [record] = caplog.records
     assert record.levelname == "WARNING"
+
+
+def test_graphql_error_logs_known_codes_without_raw_details(caplog: pytest.LogCaptureFixture) -> None:
+    error = TransportQueryError(
+        "sensitive error detail",
+        errors=[
+            {"extensions": {"code": "FORBIDDEN"}},
+            {"extensions": {"code": "PRIVATE_CODE"}},
+        ],
+    )
+
+    tools._err("list_requests", error)
+
+    assert "codes=FORBIDDEN, errors=2" in caplog.text
+    assert "sensitive error detail" not in caplog.text
+    assert "PRIVATE_CODE" not in caplog.text

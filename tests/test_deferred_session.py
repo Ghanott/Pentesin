@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import io
 from dataclasses import dataclass
-from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,14 +27,8 @@ class _RuntimeSettings:
 
 
 @dataclass
-class _IntegrationSettings:
-    xray_terms_accepted: bool = False
-
-
-@dataclass
 class _Settings:
     runtime: _RuntimeSettings
-    integrations: _IntegrationSettings = dataclass_field(default_factory=_IntegrationSettings)
 
 
 @dataclass
@@ -148,18 +141,7 @@ async def _create(scan_id: str, **kwargs: Any) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_deferred_bundle_returns_before_the_backend_finishes(
-    backend: _Backend, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    current_settings = session_manager.load_settings()
-    monkeypatch.setattr(
-        session_manager,
-        "load_settings",
-        lambda: _Settings(
-            runtime=current_settings.runtime,
-            integrations=_IntegrationSettings(xray_terms_accepted=True),
-        ),
-    )
+async def test_deferred_bundle_returns_before_the_backend_finishes(backend: _Backend) -> None:
     scan_id = "deferred-returns"
     try:
         bundle = await asyncio.wait_for(_create(scan_id), timeout=1)
@@ -171,7 +153,6 @@ async def test_deferred_bundle_returns_before_the_backend_finishes(
         assert backend.calls == 1
         assert await session.running()
         assert session.state.manifest.environment.value["PYTHONUNBUFFERED"] == "1"
-        assert session.state.manifest.environment.value["PENTESIN_XRAY_TERMS_ACCEPTED"] == "1"
         again = await session_manager.create_or_reuse(scan_id, image="img", local_sources=[])
         assert again is bundle
         assert backend.calls == 1

@@ -410,27 +410,26 @@ def test_toolrag_projects_top_k_while_keeping_core_tools(
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     monkeypatch.setenv("PENTESIN_CONTEXT_TOOL_RAG", "false")
     monkeypatch.setattr(loader, "_cached", None)
-    default_agent = factory.build_pentesin_agent(name="XSS Hunter", skills=["xss"], is_root=False)
+    default_agent = factory.build_pentesin_agent(name="Notes Reviewer", is_root=False)
     default_names = {t.name for t in default_agent.tools}
 
     monkeypatch.setenv("PENTESIN_CONTEXT_TOOL_RAG", "true")
     monkeypatch.setenv("PENTESIN_CONTEXT_TOOL_RAG_TOPK", "3")
     monkeypatch.setattr(loader, "_cached", None)
     rag_agent = factory.build_pentesin_agent(
-        name="Xray XSS Scanner",
-        skills=["xss"],
+        name="Notes Reviewer",
         is_root=False,
-        tool_rag_query="xss xray_scan reflected candidate",
+        tool_rag_query="delete_note permanently delete note",
     )
     monkeypatch.setattr(loader, "_cached", None)
     rag_names = {t.name for t in rag_agent.tools}
 
     assert len(rag_names) < len(default_names)
     assert (CORE_TOOL_NAMES & default_names).issubset(rag_names)
-    assert "xray_scan" in rag_names
+    assert "delete_note" in rag_names
 
     # Small catalogs (< 20 tools) never get truncated.
-    small_out, projected = project_tools("xss", default_agent.tools[:5], top_k=2)
+    small_out, projected = project_tools("notes", default_agent.tools[:5], top_k=2)
     assert projected is False
     assert len(small_out) == 5
 

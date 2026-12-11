@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from pentesin.report.coverage import (
     _SKILL_PHRASINGS,
     build_coverage_document,
@@ -136,6 +138,25 @@ def test_completed_run_with_finished_agents_is_complete() -> None:
     assert doc["completeness"]["caveats"] == []
 
 
+def test_coverage_gaps_make_completed_run_incomplete() -> None:
+    doc = _document(
+        agent_graph=_graph(
+            metadata={"agent-1": {"skills": ["idor", "sql_injection"], "task": "review"}}
+        ),
+        exit_reason="finished_by_tool",
+    )
+
+    assert doc["completeness"]["complete"] is False
+    assert "coverage gap(s)" in doc["completeness"]["caveats"][-1]
+
+
+def test_missing_coverage_entries_make_completed_run_incomplete() -> None:
+    doc = _document(entries=[], exit_reason="finished_by_tool")
+
+    assert doc["completeness"]["complete"] is False
+    assert any("No coverage entries" in caveat for caveat in doc["completeness"]["caveats"])
+
+
 def test_budget_exhausted_run_is_not_a_complete_record() -> None:
     """A truncated scan must not read like a clean one."""
     doc = _document(exit_reason="budget_exhausted")
@@ -144,9 +165,10 @@ def test_budget_exhausted_run_is_not_a_complete_record() -> None:
     assert "budget_exhausted" in doc["completeness"]["caveats"][0]
 
 
-def test_unfinished_agent_makes_the_record_partial() -> None:
+@pytest.mark.parametrize("status", ["crashed", "failed", "budget_paused"])
+def test_unfinished_agent_makes_the_record_partial(status: str) -> None:
     doc = _document(
-        agent_graph=_graph(statuses={"agent-1": "crashed"}),
+        agent_graph=_graph(statuses={"agent-1": status}),
         exit_reason="finished_by_tool",
     )
 
@@ -161,6 +183,29 @@ def test_failed_run_status_makes_the_record_partial() -> None:
     )
 
     assert doc["completeness"]["complete"] is False
+
+
+def test_deep_coverage_counts_are_attributed_by_agent_id() -> None:
+    graph = _graph(
+        statuses={"agent-1": "completed", "agent-2": "failed"},
+        names={"agent-1": "reviewer", "agent-2": "reviewer"},
+    )
+    entries = [_entry(outcome="needs_follow_up"), _entry(agent_id=None)]
+    doc = _document(
+        run_record={"status": "completed", "scan_mode": "deep"},
+        agent_graph=graph,
+        entries=entries,
+    )
+    counts = {
+        agent["agent_id"]: agent["coverage_counts"]
+        for agent in doc["machine_observed"]["agents"]
+    }
+    assert counts == {
+        "agent-1": {"recorded": 1, "needs_follow_up": 1},
+        "agent-2": {"recorded": 0, "needs_follow_up": 0},
+    }
+    assert not doc["completeness"]["complete"]
+    assert "coverage_counts" not in _document()["machine_observed"]["agents"][0]
 
 
 def test_write_coverage_emits_a_top_level_artifact(tmp_path: Path) -> None:

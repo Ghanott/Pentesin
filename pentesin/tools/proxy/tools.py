@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from agents import RunContextWrapper, function_tool
 from caido_sdk_client import BaseError
+from gql.transport.exceptions import TransportQueryError
 
 from pentesin.runtime.caido_handle import CaidoBootstrapHandle
 from pentesin.tools.nullish import clean_optional
@@ -126,7 +127,27 @@ def _no_client() -> str:
 
 def _err(name: str, exc: Exception) -> str:
     # Caido-side failures (timeouts, bad filters, ...) are returned to the model, not our bugs.
-    if isinstance(exc, BaseError):
+    if isinstance(exc, TransportQueryError):
+        codes = set()
+        for error in exc.errors or ():
+            extensions = error.get("extensions") if isinstance(error, dict) else None
+            code = extensions.get("code") if isinstance(extensions, dict) else None
+            if code in (
+                "BAD_USER_INPUT",
+                "FORBIDDEN",
+                "GRAPHQL_PARSE_FAILED",
+                "GRAPHQL_VALIDATION_FAILED",
+                "INTERNAL_SERVER_ERROR",
+                "UNAUTHENTICATED",
+            ):
+                codes.add(code)
+        logger.warning(
+            "%s failed: Caido GraphQL query rejected (codes=%s, errors=%d)",
+            name,
+            ", ".join(sorted(codes)) or "unspecified",
+            len(exc.errors or ()),
+        )
+    elif isinstance(exc, BaseError):
         logger.warning("%s failed", name, exc_info=True)
     else:
         logger.exception("%s failed", name)

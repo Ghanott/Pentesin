@@ -1,1 +1,0 @@
-"""Chaitin Xray scanner tool."""

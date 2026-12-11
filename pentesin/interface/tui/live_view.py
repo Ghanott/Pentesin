@@ -191,7 +191,7 @@ class TuiLiveView:
             "chat",
             {
                 "role": "assistant",
-                "content": (f"An error occurred: {error}\nI'm now waiting for new instructions."),
+                "content": f"Agent error: {error}",
                 "metadata": {"source": "agent_error"},
             },
         )

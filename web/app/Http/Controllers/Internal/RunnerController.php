@@ -87,7 +87,7 @@ class RunnerController extends Controller
             ...$findingRules,
             'lease_token' => ['required', 'string'], 'phase' => ['nullable', 'string', 'max:500'],
             'status' => ['sometimes', Rule::in(['running', 'completed', 'failed', 'stopped', 'interrupted'])],
-            'error' => ['nullable', 'string', 'max:2000'], 'test_result' => ['nullable', 'array'], 'artifacts' => ['sometimes', 'array', 'max:10'], 'artifacts.*' => ['string', 'in:penetration_test_report.md,vulnerabilities.json,findings.sarif,coverage.json'],
+            'error' => ['nullable', 'string', 'max:2000'], 'test_result' => ['nullable', 'array'], 'artifacts' => ['sometimes', 'array', 'max:10'], 'artifacts.*' => ['string', 'in:penetration_test_report.md,vulnerabilities.json,findings.sarif,coverage.json,work_plan.json'],
             'llm_usage' => ['sometimes', 'nullable', 'array'],
             'agents' => ['sometimes', 'array', 'max:500'], 'agents.*.id' => ['required', 'string', 'max:200'],
             'agents.*.parent_id' => ['nullable', 'string', 'max:200'], 'agents.*.name' => ['required', 'string', 'max:500'], 'agents.*.status' => ['required', 'string', 'max:50'],

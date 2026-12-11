@@ -47,8 +47,16 @@ def test_scan_forwards_context_mode_without_host_mcp(monkeypatch: pytest.MonkeyP
 
     async def run_scan(**kwargs: object) -> None:
         captured.update(kwargs)
+        kwargs["status_sink"]("Context Mode unavailable; continuing without it")
+        captured["preparation_failure"] = captured["get_phase"]()
+        kwargs["mcp_status_sink"]([{"name": "context_mode", "state": "catalog_ready"}])
+        captured["catalog_ready"] = captured["get_phase"]()
+        kwargs["mcp_status_sink"]([{"name": "context_mode", "state": "unavailable", "dead": True}])
+        captured["unavailable"] = captured["get_phase"]()
 
-    async def supervise(scan: object, *_args: object, **_kwargs: object) -> dict[str, str]:
+    async def supervise(scan: object, *_args: object, **kwargs: object) -> dict[str, str]:
+        captured["get_phase"] = kwargs["get_phase"]
+        assert captured["get_phase"]() == "Context Mode: menyiapkan"
         await scan(lambda *_args: None)
         return {"status": "completed"}
 
@@ -78,6 +86,9 @@ def test_scan_forwards_context_mode_without_host_mcp(monkeypatch: pytest.MonkeyP
     assert captured["scan_config"]["targets"][0]["type"] == "web_application"
     assert captured["mcp_connection_requests"] == []
     assert captured.get('hydrated', False) is resume
+    assert captured["preparation_failure"] == "Context Mode unavailable; continuing without it"
+    assert captured["catalog_ready"] == "Context Mode: katalog siap"
+    assert captured["unavailable"] == "Context Mode: tidak tersedia"
 
 
 def test_resume_rejects_missing_checkpoint(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
@@ -300,39 +311,62 @@ def test_heartbeat_forwards_live_events_agent_graph_and_findings(monkeypatch: py
     assert sent[0]["events"][0]["data"]["content"] == "hello"
     assert sent[-1]["status"] == ('failed' if agent_failed else 'completed')
     assert sent[-1]["findings"][0]["action"] == "upsert"
+    assert all("error" not in body for body in sent)
     errors = [event for body in sent for event in body["events"]
               if event["data"].get("metadata", {}).get("source") == "agent_error"]
     assert acknowledgements
     assert all(url.endswith('/commands/01a16c7f-094a-7271-9ca9-6d0efea65267/ack') for url in acknowledgements)
     assert len(errors) == 1
     assert errors[0]["agent_id"] == "child"
-    assert rate_limit in errors[0]["data"]["content"]
+    assert errors[0]["data"]["content"] == f"Agent error: {rate_limit}"
 
 
-def test_completion_survives_delivery_failure_and_retries_before_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("exit_reason", "root_status", "expected_status", "expected_error"),
+    [
+        (None, "completed", "completed", None),
+        (None, "stopped", "stopped", "Agent utama berhenti sebelum pemindaian selesai."),
+        ("budget_exceeded", "stopped", "stopped", "Scan berhenti karena anggaran LLM habis."),
+        ("rate_limited", "stopped", "stopped", "Scan berhenti karena batas permintaan dari penyedia LLM."),
+    ],
+)
+def test_completion_survives_delivery_failure_and_retries_before_claim(
+    monkeypatch: pytest.MonkeyPatch,
+    exit_reason: str | None,
+    root_status: str,
+    expected_status: str,
+    expected_error: str | None,
+) -> None:
     calls = []
     cleaned = []
 
     class Coordinator:
         async def graph_snapshot(self):
-            return {"root": None}, {"root": "completed"}, {"root": "Root"}, {}
+            return (
+                {"root": None, "child": "root"},
+                {"root": root_status, "child": "stopped"},
+                {"root": "Root", "child": "Worker"},
+                {"child": "Separate agent error"},
+            )
+
+    report = types.SimpleNamespace(vulnerability_reports=[], cleanup=lambda **kw: cleaned.append(kw["status"]))
 
     async def scan(_capture):
-        return None
+        report.scan_ended_exit_reason = exit_reason
 
     def offline(_url, _token, body, **_kwargs):
         if body.get("status"):
-            assert cleaned == ["completed"]
+            assert cleaned == [expected_status]
         raise urllib.error.URLError("offline")
 
     job = {"id": 9, "lease_token": "lease"}
     monkeypatch.setattr(web_runner, "_post_json", offline)
     outcome = asyncio.run(web_runner._supervise_scan(
-        scan, Coordinator(), TuiLiveView(),
-        types.SimpleNamespace(vulnerability_reports=[], cleanup=lambda **kw: cleaned.append(kw["status"])),
+        scan, Coordinator(), TuiLiveView(), report,
         job, base="http://127.0.0.1:8000", token="runner",
+        get_phase=lambda: "Context Mode: tidak tersedia",
     ))
-    assert outcome == {"status": "completed"}
+    assert outcome == {"status": expected_status}
     pending = web_runner._completion_path(job)
     assert pending.is_file()
 
@@ -342,7 +376,9 @@ def test_completion_survives_delivery_failure_and_retries_before_claim(monkeypat
 
     monkeypatch.setattr(web_runner, "_post_json", online)
     assert asyncio.run(web_runner.run_worker("http://127.0.0.1:8000", "runner", once=True)) == 0
-    assert calls[0][1]["status"] == "completed"
+    assert calls[0][1]["status"] == expected_status
+    assert calls[0][1].get("error") == expected_error
+    assert calls[0][1]["phase"] == "Context Mode: tidak tersedia"
     assert calls[1][0].endswith("/claim")
     assert not pending.exists()
 
@@ -476,3 +512,37 @@ def test_pids_limit_defaults_and_child_agent_concurrency_cap(
         assert spawns["n"] == 0
 
     asyncio.run(check_cap())
+
+
+def test_supervise_scan_reports_exception_message_in_terminal_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, object]] = []
+
+    class Coordinator:
+        async def graph_snapshot(self):
+            return {}, {}, {}, {}
+
+    async def failing_scan(_event_sink: object) -> None:
+        msg = "Initial work plan seeding failed: disk read-only"
+        raise RuntimeError(msg)
+
+    def post(_url: str, _token: str, body: dict[str, object] | None = None, **_kwargs: object) -> dict[str, object]:
+        sent.append(body or {})
+        return {"commands": []}
+
+    monkeypatch.setattr(web_runner, "_post_json", post)
+    outcome = asyncio.run(
+        web_runner._supervise_scan(
+            failing_scan,
+            Coordinator(),
+            TuiLiveView(),
+            types.SimpleNamespace(vulnerability_reports=[], cleanup=lambda **_kwargs: None),
+            {"id": 11, "lease_token": "lease"},
+            base="http://127.0.0.1:8000",
+            token="runner",
+        )
+    )
+    assert outcome["status"] == "failed"
+    assert sent[-1]["status"] == "failed"
+    assert sent[-1]["error"] == "Initial work plan seeding failed: disk read-only"

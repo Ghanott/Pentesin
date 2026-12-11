@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
 import logging
 import os
@@ -19,6 +20,27 @@ from pentesin.core.execution import notify_parent_on_terminal
 from pentesin.core.hooks import LLM_TURN_KEY
 from pentesin.report.state import get_global_report_state
 from pentesin.skills import validate_requested_skills
+from pentesin.tools.work_plan.tools import (
+    WorkPlanRecoveryError,
+    assign_work_items_to_agent,
+    get_work_plan_items,
+    reconcile_spawned_work_items,
+    recover_work_items_for_agent,
+)
+from pentesin.tools.work_plan.tools import (
+    status_counts as work_plan_status_counts,
+)
+
+
+def _accepts_kwarg(fn: Any, param_name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.kind == inspect.Parameter.VAR_KEYWORD or p.name == param_name
+        for p in params
+    )
 
 
 logger = logging.getLogger(__name__)
@@ -138,13 +160,21 @@ async def view_agent_graph(ctx: RunContextWrapper) -> str:
         )
 
     parent_of, statuses, names, _ = await coordinator.graph_snapshot()
+    all_plan_items = get_work_plan_items()
+    active_by_owner: dict[str, list[str]] = {}
+    for wp in all_plan_items:
+        owner = wp.get("owner_agent_id")
+        if isinstance(owner, str) and wp.get("status") == "in_progress":
+            active_by_owner.setdefault(owner, []).append(str(wp.get("item_id")))
 
     lines: list[str] = []
 
     def render(aid: str, depth: int) -> None:
         status = statuses.get(aid, "?")
         marker = "  ← you" if aid == me else ""
-        lines.append(f"{'  ' * depth}- {names.get(aid, aid)} ({aid}) [{status}]{marker}")
+        owned = active_by_owner.get(aid)
+        owned_str = f" items={','.join(owned)}" if owned else ""
+        lines.append(f"{'  ' * depth}- {names.get(aid, aid)} ({aid}) [{status}{owned_str}]{marker}")
         for child, p in parent_of.items():
             if p == aid:
                 render(child, depth + 1)
@@ -157,15 +187,25 @@ async def view_agent_graph(ctx: RunContextWrapper) -> str:
     summary: dict[str, int] = {"total": len(parent_of)}
     for status_name in get_args(Status):
         summary[status_name] = counts.get(status_name, 0)
-    return json.dumps(
-        {
-            "success": True,
-            "graph_structure": "\n".join(lines) or "(no agents)",
-            "summary": summary,
-        },
-        ensure_ascii=False,
-        default=str,
-    )
+    payload: dict[str, Any] = {
+        "success": True,
+        "graph_structure": "\n".join(lines) or "(no agents)",
+        "summary": summary,
+    }
+    if all_plan_items:
+        payload["work_plan"] = {
+            "total": len(all_plan_items),
+            "status_counts": work_plan_status_counts(),
+            "needs_follow_up_ids": [
+                str(wp.get("item_id"))
+                for wp in all_plan_items
+                if wp.get("status") == "needs_follow_up"
+            ],
+            "pending_ids": [
+                str(wp.get("item_id")) for wp in all_plan_items if wp.get("status") == "pending"
+            ],
+        }
+    return json.dumps(payload, ensure_ascii=False, default=str)
 
 
 @function_tool(timeout=30)
@@ -494,12 +534,13 @@ async def wait_for_agents(  # noqa: PLR0911
 
 
 @function_tool(timeout=120)
-async def create_agent(
+async def create_agent(  # noqa: PLR0911, PLR0912, PLR0915
     ctx: RunContextWrapper,
     name: str,
     task: str,
     inherit_context: bool = False,
     skills: list[str] | None = None,
+    work_item_ids: list[str] | None = None,
 ) -> str:
     """Spawn a specialist child agent to run in parallel.
 
@@ -546,6 +587,10 @@ async def create_agent(
             needs the parent's raw prior conversation history.
         skills: List of skill names (e.g. ``["xss", "sql_injection"]``).
             Max 5; prefer 1-3.
+        work_item_ids: Optional deep-mode work plan item ids
+            (e.g. ``["wp_a1b2c3"]``) delegated to this child; assigned
+            ``in_progress`` upon spawn and automatically recovered to
+            ``needs_follow_up`` if the child fails or exits early.
     """
     inner = _ctx(ctx)
     coordinator = coordinator_from_context(inner)
@@ -601,22 +646,106 @@ async def create_agent(
                         default=str,
                     )
 
-    parent_history = list(ctx.turn_input) if inherit_context and ctx.turn_input else []
-    try:
-        result = await spawner(
-            parent_ctx=inner,
-            name=name,
-            task=task,
-            skills=skill_list,
-            parent_history=parent_history,
+    requested_work_ids = list(work_item_ids or [])
+    candidate_child_id = uuid.uuid4().hex[:8]
+    assign_res: dict[str, Any] = {}
+    effective_task = task
+    if requested_work_ids:
+        async with coordinator._lock:
+            parent_name = coordinator.names.get(parent_id, parent_id)
+            while candidate_child_id in coordinator.statuses:
+                candidate_child_id = uuid.uuid4().hex[:8]
+        # Claim & persist work items BEFORE spawning the child so no child can
+        # run while ownership is rejected or fails to save on disk.
+        assign_res = assign_work_items_to_agent(
+            item_ids=requested_work_ids,
+            owner_agent_id=candidate_child_id,
+            owner_agent_name=name,
+            caller_agent_id=parent_id,
+            caller_agent_name=parent_name,
         )
+        if not assign_res.get("success"):
+            err_list = assign_res.get("errors") or ["Work item assignment failed"]
+            return json.dumps(
+                {
+                    "success": False,
+                    "error": "; ".join(str(err) for err in err_list),
+                    "errors": err_list,
+                    "agent_id": None,
+                },
+                ensure_ascii=False,
+                default=str,
+            )
+        assigned_lines = "\n".join(
+            f"- {item['item_id']} ({item.get('surface', '')}): {item.get('title', '')}"
+            for item in assign_res.get("assigned_items", [])
+        )
+        effective_task = (
+            f"[Assigned Work Plan Items]\n{assigned_lines}\n"
+            "Update each assigned item via update_work_plan_item before calling agent_finish.\n\n"
+            f"{task}"
+        )
+
+    parent_history = list(ctx.turn_input) if inherit_context and ctx.turn_input else []
+    spawn_kwargs: dict[str, Any] = {
+        "parent_ctx": inner,
+        "name": name,
+        "task": effective_task,
+        "skills": skill_list,
+        "parent_history": parent_history,
+    }
+    if requested_work_ids and _accepts_kwarg(spawner, "child_id"):
+        spawn_kwargs["child_id"] = candidate_child_id
+
+    try:
+        result = await spawner(**spawn_kwargs)
     except Exception as e:
         logger.exception("create_agent: scan runner failed to spawn child '%s'", name)
-        return json.dumps(
-            {"success": False, "error": f"child spawn failed: {e!s}"},
-            ensure_ascii=False,
-            default=str,
+        error_payload: dict[str, Any] = {"success": False, "error": f"child spawn failed: {e!s}"}
+        if assign_res.get("assigned_ids"):
+            rollback = reconcile_spawned_work_items(
+                item_ids=assign_res["assigned_ids"],
+                expected_owner_id=candidate_child_id,
+                actual_owner_id=None,
+                actual_owner_name=name,
+                rollback_snapshots=assign_res.get("snapshots", {}),
+            )
+            if not rollback.get("success"):
+                error_payload["work_plan_rollback_error"] = rollback.get("error", "")
+        return json.dumps(error_payload, ensure_ascii=False, default=str)
+
+    child_id = result.get("agent_id")
+    if assign_res.get("assigned_ids"):
+        spawn_ok = bool(result.get("success")) and isinstance(child_id, str) and bool(child_id)
+        reconcile = reconcile_spawned_work_items(
+            item_ids=assign_res["assigned_ids"],
+            expected_owner_id=candidate_child_id,
+            actual_owner_id=child_id if spawn_ok else None,
+            actual_owner_name=name,
+            rollback_snapshots=assign_res.get("snapshots", {}),
         )
+        if not spawn_ok or not reconcile.get("success"):
+            if spawn_ok and isinstance(child_id, str) and child_id:
+                with contextlib.suppress(Exception):
+                    await coordinator.request_stop(child_id)
+                reconcile_spawned_work_items(
+                    item_ids=assign_res["assigned_ids"],
+                    expected_owner_id=candidate_child_id,
+                    actual_owner_id=None,
+                    actual_owner_name=name,
+                    rollback_snapshots=assign_res.get("snapshots", {}),
+                )
+            fail_msg = str(
+                reconcile.get("error")
+                or result.get("error")
+                or "Child spawn failed before finalizing work item ownership"
+            )
+            return json.dumps(
+                {"success": False, "error": fail_msg, "agent_id": None},
+                ensure_ascii=False,
+                default=str,
+            )
+        result["assigned_work_item_ids"] = list(assign_res["assigned_ids"])
 
     logger.info(
         "create_agent: spawned %s (%s) parent=%s skills=%d task_len=%d",
@@ -721,10 +850,37 @@ async def agent_finish(
     filed_reports = _filed_reports_by(me)
     filed_report_ids = [str(r.get("id")) for r in filed_reports]
 
+    async with coordinator._lock:
+        agent_name = coordinator.names.get(me, me)
+    recovered_items: list[dict[str, str]] = []
+    recovery_error: WorkPlanRecoveryError | None = None
+    try:
+        recovered_items = recover_work_items_for_agent(
+            agent_id=me,
+            agent_name=agent_name,
+            agent_status="completed" if success else "failed",
+            detail=result_summary,
+        )
+    except WorkPlanRecoveryError as exc:
+        recovery_error = exc
+
+    if recovery_error is not None:
+        recovered_open = [
+            f"[Work plan recovery FAILED] Work item {item['item_id']} "
+            f"({item['surface']}): {item['title']} — remains in_progress "
+            f"({recovery_error.cause})"
+            for item in recovery_error.items
+        ]
+    else:
+        recovered_open = [
+            f"Work item {item['item_id']} ({item['surface']}): {item['title']} "
+            "— still open, moved to needs_follow_up"
+            for item in recovered_items
+        ]
+    effective_open_items = [*list(open_items or []), *recovered_open]
+
     parent_notified = False
     if report_to_parent and await coordinator.claim_parent_notice(me):
-        async with coordinator._lock:
-            agent_name = coordinator.names.get(me, me)
         report = _render_completion_report(
             agent_name=agent_name,
             agent_id=me,
@@ -733,7 +889,7 @@ async def agent_finish(
             result_summary=result_summary,
             findings=list(findings or []),
             recommendations=list(final_recommendations or []),
-            open_items=list(open_items or []),
+            open_items=effective_open_items,
             filed_reports=filed_reports,
         )
         await coordinator.send(
@@ -752,7 +908,13 @@ async def agent_finish(
     await coordinator.set_status(me, "completed")
     if not parent_notified:
         # Silence here would leave a parent waiting on a report that is never coming.
-        await notify_parent_on_terminal(coordinator, me, "completed")
+        await notify_parent_on_terminal(
+            coordinator,
+            me,
+            "completed",
+            pre_recovered=recovered_items,
+            pre_recovery_error=recovery_error,
+        )
 
     logger.info(
         "agent_finish: %s success=%s findings=%d filed_reports=%d parent_notified=%s",
@@ -763,21 +925,26 @@ async def agent_finish(
         parent_notified,
     )
 
-    return json.dumps(
-        {
-            "success": True,
-            "agent_completed": True,
-            "parent_notified": parent_notified,
-            "agent_id": me,
-            "summary": result_summary,
-            "filed_report_ids": filed_report_ids,
-            "findings_count": len(findings or []),
-            "open_items_count": len(open_items or []),
-            "has_recommendations": bool(final_recommendations),
-        },
-        ensure_ascii=False,
-        default=str,
-    )
+    response_payload: dict[str, Any] = {
+        "success": True,
+        "agent_completed": True,
+        "parent_notified": parent_notified,
+        "agent_id": me,
+        "summary": result_summary,
+        "filed_report_ids": filed_report_ids,
+        "findings_count": len(findings or []),
+        "open_items_count": len(effective_open_items),
+        "has_recommendations": bool(final_recommendations),
+    }
+    if recovered_items:
+        response_payload["recovered_work_item_ids"] = [item["item_id"] for item in recovered_items]
+    if recovery_error is not None:
+        response_payload["work_plan_recovery_failed"] = True
+        response_payload["work_plan_recovery_error"] = str(recovery_error)
+        response_payload["unrecovered_work_item_ids"] = [
+            item["item_id"] for item in recovery_error.items
+        ]
+    return json.dumps(response_payload, ensure_ascii=False, default=str)
 
 
 @function_tool(timeout=30)
@@ -862,8 +1029,39 @@ async def stop_agent(
     # The stopper knows what it just did; anyone else waiting on those agents does not.
     async with coordinator._lock:
         orphaned = [aid for aid in stopped if coordinator.parent_of.get(aid) not in (None, me)]
+        names_snapshot = dict(coordinator.names)
+    recovered_ids: list[str] = []
+    recovery_errors: list[dict[str, Any]] = []
+    recovered_by_agent: dict[str, list[dict[str, str]]] = {}
+    error_by_agent: dict[str, WorkPlanRecoveryError] = {}
+    for aid in stopped:
+        try:
+            recovered = recover_work_items_for_agent(
+                agent_id=aid,
+                agent_name=names_snapshot.get(aid, aid),
+                agent_status="stopped",
+                detail=reason or "Stopped via stop_agent",
+            )
+        except WorkPlanRecoveryError as exc:
+            error_by_agent[aid] = exc
+            recovery_errors.append(
+                {
+                    "agent_id": aid,
+                    "item_ids": [item["item_id"] for item in exc.items],
+                    "error": str(exc.cause),
+                }
+            )
+        else:
+            recovered_by_agent[aid] = recovered
+            recovered_ids.extend(item["item_id"] for item in recovered)
     for aid in orphaned:
-        await notify_parent_on_terminal(coordinator, aid, "stopped")
+        await notify_parent_on_terminal(
+            coordinator,
+            aid,
+            "stopped",
+            pre_recovered=recovered_by_agent.get(aid),
+            pre_recovery_error=error_by_agent.get(aid),
+        )
 
     logger.info(
         "stop_agent: target=%s cascade=%s reason=%r",
@@ -871,14 +1069,15 @@ async def stop_agent(
         cascade,
         reason,
     )
-    return json.dumps(
-        {
-            "success": True,
-            "target_agent_id": target_agent_id,
-            "cascade": cascade,
-            "reason": reason,
-            "note": "Cancellation is graceful — current turn completes first.",
-        },
-        ensure_ascii=False,
-        default=str,
-    )
+    stop_payload: dict[str, Any] = {
+        "success": True,
+        "target_agent_id": target_agent_id,
+        "cascade": cascade,
+        "reason": reason,
+        "recovered_work_item_ids": recovered_ids,
+        "note": "Cancellation is graceful — current turn completes first.",
+    }
+    if recovery_errors:
+        stop_payload["work_plan_recovery_failed"] = True
+        stop_payload["recovery_errors"] = recovery_errors
+    return json.dumps(stop_payload, ensure_ascii=False, default=str)

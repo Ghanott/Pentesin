@@ -47,6 +47,7 @@ ARTIFACT_NAMES = (
     "vulnerabilities.json",
     "findings.sarif",
     "coverage.json",
+    "work_plan.json",
     "report_narratives.json",
 )
 
@@ -287,6 +288,7 @@ async def _supervise_scan(  # noqa: PLR0915
     *,
     base: str,
     token: str,
+    get_phase: Callable[[], str | None] | None = None,
 ) -> dict[str, Any]:
     stop = asyncio.Event()
     keepalive_stop = threading.Event()
@@ -342,7 +344,7 @@ async def _supervise_scan(  # noqa: PLR0915
     def capture_event(agent_id: str, event: Any) -> None:
         live.ingest_sdk_event(agent_id, event)
 
-    async def heartbeat(status: str | None = None) -> None:  # noqa: PLR0912
+    async def heartbeat(status: str | None = None, scan_error: str | None = None) -> None:  # noqa: PLR0912
         nonlocal operator_stopped, last_async_hb_ok
         parent_of, statuses, names, errors = await coordinator.graph_snapshot()
         for agent_id, error in errors.items():
@@ -390,8 +392,12 @@ async def _supervise_scan(  # noqa: PLR0915
             llm_usage = report.get_total_llm_usage()
             if isinstance(llm_usage, dict) and llm_usage:
                 payload["llm_usage"] = llm_usage
+        if get_phase is not None and (phase := get_phase()):
+            payload["phase"] = phase
         if status:
             payload["status"] = status
+            if scan_error:
+                payload["error"] = scan_error
         pending = _save_completion(base, job, payload) if status else None
         try:
             response = await asyncio.to_thread(
@@ -462,27 +468,40 @@ async def _supervise_scan(  # noqa: PLR0915
     scan_task = asyncio.create_task(scan(capture_event))
     task = asyncio.create_task(heartbeat_loop())
     status = "completed"
+    scan_error: str | None = None
     try:
         await scan_task
     except asyncio.CancelledError:
         if not operator_stopped:
             raise
         status = "stopped"
-    except Exception:
+    except Exception as exc:
         logger.exception("Scan failed")
         status = "failed"
+        err_text = " ".join(str(exc).split())
+        if err_text:
+            scan_error = err_text[:500]
     finally:
         keepalive_stop.set()
         stop.set()
         keepalive_thread.join(timeout=2.0)
         await task
-    _, agent_statuses, _, _ = await coordinator.graph_snapshot()
-    if status == "completed" and any(
-        state in {"failed", "crashed"} for state in agent_statuses.values()
-    ):
-        status = "failed"
+    parent_of, agent_statuses, _, _ = await coordinator.graph_snapshot()
+    if status == "completed":
+        exit_reason = getattr(report, "scan_ended_exit_reason", None)
+        if exit_reason == "budget_exceeded":
+            status, scan_error = "stopped", "Scan berhenti karena anggaran LLM habis."
+        elif exit_reason == "rate_limited":
+            status, scan_error = "stopped", "Scan berhenti karena batas permintaan dari penyedia LLM."
+        elif any(
+            parent is None and agent_statuses.get(aid) == "stopped"
+            for aid, parent in parent_of.items()
+        ):
+            status, scan_error = "stopped", "Agent utama berhenti sebelum pemindaian selesai."
+        elif any(state in {"failed", "crashed"} for state in agent_statuses.values()):
+            status = "failed"
     report.cleanup(status=status)
-    await heartbeat(status)
+    await heartbeat(status, scan_error)
     return {"status": status}
 
 
@@ -606,6 +625,23 @@ async def _execute_job(base: str, token: str, job: dict[str, Any]) -> None:
     report.save_run_data()
     set_global_report_state(report)
     coordinator = AgentCoordinator()
+    phase = "Context Mode: menyiapkan" if scan_config["context_mode"] else None
+
+    def record_phase(message: str) -> None:
+        nonlocal phase
+        phase = message
+
+    def record_mcp_status(roster: list[dict[str, Any]]) -> None:
+        for connection in roster:
+            if connection.get("name") != "context_mode":
+                continue
+            if connection.get("dead") or connection.get("state") == "unavailable":
+                record_phase("Context Mode: tidak tersedia")
+            elif connection.get("state") == "catalog_ready":
+                record_phase("Context Mode: katalog siap")
+            else:
+                record_phase("Context Mode: menyiapkan")
+            break
 
     async def scan(event_sink: Callable[[str, Any], None]) -> None:
         await run_pentesin_scan(
@@ -620,9 +656,13 @@ async def _execute_job(base: str, token: str, job: dict[str, Any]) -> None:
             max_budget_usd=job.get("max_budget"),
             event_sink=event_sink,
             mcp_connection_requests=[],
+            status_sink=record_phase if scan_config["context_mode"] else None,
+            mcp_status_sink=record_mcp_status if scan_config["context_mode"] else None,
         )
 
-    await _supervise_scan(scan, coordinator, TuiLiveView(), report, job, base=base, token=token)
+    await _supervise_scan(
+        scan, coordinator, TuiLiveView(), report, job, base=base, token=token, get_phase=lambda: phase
+    )
     await _flush_completions(base, token)
 
 

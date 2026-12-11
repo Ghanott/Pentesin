@@ -54,6 +54,7 @@ from pentesin.tools.output_store import (
     WORKSPACE_SPILL_DIR,
     configure_spill_writer,
 )
+from pentesin.tools.web_search.tool import is_web_search_configured
 
 
 if TYPE_CHECKING:
@@ -272,6 +273,8 @@ async def run_pentesin_scan(
     )
 
     settings = load_settings()
+    if not is_web_search_configured():
+        logger.warning("Web search unavailable for this scan: no credentials for the configured provider")
     configure_sdk_model_defaults(settings)
     resolved_model = (model or settings.llm.model or "").strip()
     if not resolved_model:
@@ -303,11 +306,15 @@ async def run_pentesin_scan(
     from pentesin.tools.notes.tools import hydrate_notes_from_disk
     from pentesin.tools.threat_model.tools import hydrate_threat_models_from_disk
     from pentesin.tools.todo.tools import hydrate_todos_from_disk
+    from pentesin.tools.work_plan.tools import hydrate_work_plan_from_disk, seed_initial_work_plan
 
     hydrate_todos_from_disk(state_dir)
     hydrate_notes_from_disk(state_dir)
     hydrate_coverage_from_disk(state_dir)
     hydrate_threat_models_from_disk(state_dir)
+    hydrate_work_plan_from_disk(state_dir)
+    if not is_resume:
+        seed_initial_work_plan(scan_config)
 
     root_id: str | None = None
     if is_resume:
@@ -385,6 +392,7 @@ async def run_pentesin_scan(
 
     sessions_to_close: list[SQLiteSession] = []
     mcp_registry: McpRegistry | None = None
+    scan_interrupted = False
 
     try:
         # API contracts are endpoint metadata, never source-code scans.
@@ -674,6 +682,7 @@ async def run_pentesin_scan(
                 await coordinator.set_status(root_id, "stopped")
         return None
     except (asyncio.CancelledError, KeyboardInterrupt):
+        scan_interrupted = True
         logger.info("Scan %s interrupted by the user", scan_id)
         if root_id is not None:
             with contextlib.suppress(Exception):
@@ -692,6 +701,9 @@ async def run_pentesin_scan(
         if root_id is not None:
             with contextlib.suppress(Exception):
                 await coordinator.cancel_descendants(root_id)
+        if not scan_interrupted:
+            with contextlib.suppress(Exception):
+                await _settle_work_plan_on_teardown(coordinator, root_id=root_id)
         for s in sessions_to_close:
             with contextlib.suppress(Exception):
                 s.close()
@@ -705,3 +717,51 @@ async def run_pentesin_scan(
             await session_manager.cleanup(scan_id)
         logger.info("pentesin scan %s done", scan_id)
         teardown_logging()
+
+
+async def _settle_work_plan_on_teardown(
+    coordinator: AgentCoordinator,
+    *,
+    root_id: str | None,
+) -> None:
+    """Ensure cancelled or halted agents do not leave ``in_progress`` work items behind."""
+    from pentesin.tools.work_plan.tools import (
+        WorkPlanRecoveryError,
+        get_work_plan_items,
+        recover_work_items_for_agent,
+    )
+
+    async with coordinator._lock:
+        halted_ids = [
+            aid
+            for aid, status in coordinator.statuses.items()
+            if aid != root_id and status in {"running", "waiting", "budget_paused"}
+        ]
+    for aid in halted_ids:
+        with contextlib.suppress(Exception):
+            await coordinator.set_status(aid, "stopped")
+
+    async with coordinator._lock:
+        statuses = dict(coordinator.statuses)
+        names = dict(coordinator.names)
+
+    owner_ids = {
+        str(item["owner_agent_id"])
+        for item in get_work_plan_items()
+        if item.get("status") == "in_progress"
+        and isinstance(item.get("owner_agent_id"), str)
+        and item.get("owner_agent_id")
+    }
+    for aid in sorted(owner_ids):
+        agent_status = str(statuses.get(aid, "stopped"))
+        if aid == root_id and agent_status == "running":
+            agent_status = "stopped"
+        try:
+            recover_work_items_for_agent(
+                agent_id=aid,
+                agent_name=names.get(aid, aid),
+                agent_status=agent_status,
+                detail="Scan execution ended before work item was closed",
+            )
+        except WorkPlanRecoveryError:
+            logger.exception("Failed to recover open work items on teardown for %s", aid)

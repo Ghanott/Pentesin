@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from typing import TYPE_CHECKING
 
@@ -131,6 +132,25 @@ def test_smart_recon_prompt_isolation_when_off() -> None:
     assert "triage_recon_data" not in prompt_off
     assert "SMART RECON (active this run)" not in prompt_omitted
     assert prompt_off == prompt_omitted
+
+
+def test_url_preview_discloses_truncated_patterns() -> None:
+    text = "\n".join(f"https://example.invalid/route-{i}" for i in range(25))
+    summary = compress_recon_output(text, sample_limit=0)
+
+    assert "5 P2 patterns omitted from this preview" in summary
+    assert "not a coverage record" in summary
+    assert "100%" not in summary
+
+
+def test_mixed_scanner_preview_discloses_omitted_records() -> None:
+    records = [
+        {"template-id": "example", "matched-at": "https://example.invalid/a"},
+        {"status_code": 200, "url": "https://example.invalid/b"},
+    ]
+    summary = compress_recon_output("\n".join(map(json.dumps, records)))
+
+    assert "omits records from other scanner types" in summary
 
 
 def test_smart_recon_prompt_active_when_on() -> None:
