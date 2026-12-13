@@ -1,7 +1,7 @@
 <x-layout title="Riwayat Pemindaian">
     <div class="history-page">
-        <header class="history-head">
-            <div class="history-head-text">
+        <header class="page-header-row">
+            <div>
                 <h1>Riwayat pemindaian</h1>
                 <p>Semua pemindaian web dan API yang pernah dijalankan.</p>
             </div>
@@ -22,6 +22,21 @@
                 <a class="btn-primary" href="{{ route('dashboard') }}">Mulai pemindaian</a>
             </div>
         @else
+            <div class="history-toolbar" role="region" aria-label="Filter riwayat pemindaian">
+                <div class="filter-pills" role="group" aria-label="Filter berdasarkan status">
+                    <button type="button" class="filter-pill is-active" data-history-filter="all">Semua</button>
+                    <button type="button" class="filter-pill" data-history-filter="running">Berjalan</button>
+                    <button type="button" class="filter-pill" data-history-filter="queued">Antrean</button>
+                    <button type="button" class="filter-pill" data-history-filter="completed">Selesai</button>
+                    <button type="button" class="filter-pill" data-history-filter="failed">Gagal / Berhenti</button>
+                </div>
+                <div class="search-box">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <label for="history-search" class="sr-only">Cari target pemindaian</label>
+                    <input id="history-search" type="search" placeholder="Cari domain atau URL target…" autocomplete="off">
+                </div>
+            </div>
+
             <div class="table-card">
                 <table class="scan-table">
                     <caption class="sr-only">Riwayat pemindaian, {{ $scans->total() }} entri</caption>
@@ -35,39 +50,41 @@
                             <th scope="col" class="col-actions">Tindakan</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="history-table-body">
                         @foreach($scans as $scan)
                             @php
-                                $statusLabels = ['queued'=>'Antrean','running'=>'Berjalan','completed'=>'Selesai','stopped'=>'Dihentikan','failed'=>'Gagal','interrupted'=>'Terputus'];
-                                $modeLabels = ['quick'=>'Cepat','standard'=>'Standar','deep'=>'Mendalam'];
+                                $statusLabels = ['queued' => 'Antrean', 'running' => 'Berjalan', 'completed' => 'Selesai', 'stopped' => 'Dihentikan', 'failed' => 'Gagal', 'interrupted' => 'Terputus'];
+                                $modeLabels = ['quick' => 'Cepat', 'standard' => 'Standar', 'deep' => 'Mendalam'];
                                 $findingCount = is_array($scan->findings) ? count($scan->findings) : 0;
                             @endphp
-                            <tr>
-                                <td class="col-target">
+                            <tr data-status="{{ $scan->status }}" data-target="{{ $scan->target }}">
+                                <td class="col-target" data-label="Target">
                                     <a class="cell-target" href="{{ route('scans.show', $scan) }}">{{ $scan->target }}</a>
                                 </td>
-                                <td class="col-status">
+                                <td class="col-status" data-label="Status">
                                     <span class="status-badge" data-status="{{ $scan->status }}">
                                         <span class="status-dot" aria-hidden="true"></span>
                                         {{ $statusLabels[$scan->status] ?? $scan->status }}
                                     </span>
                                 </td>
-                                <td class="col-mode">{{ $modeLabels[$scan->mode] ?? $scan->mode }}</td>
-                                <td class="col-findings">
-                                    @if($findingCount > 0)
-                                        <span class="finding-count">{{ $findingCount }}</span>
-                                    @else
-                                        <span class="cell-empty">—</span>
-                                    @endif
-                                    @if(isset($targetDiffs[$scan->id]))
-                                        @php $diff = $targetDiffs[$scan->id]; @endphp
-                                        <div style="font-size:11px; margin-top:2px; opacity:0.85;">
-                                            +{{ $diff['new'] }} baru · {{ $diff['persisted'] }} tetap · -{{ $diff['fixed'] }} fixed
-                                        </div>
-                                    @endif
+                                <td class="col-mode" data-label="Mode">{{ $modeLabels[$scan->mode] ?? $scan->mode }}</td>
+                                <td class="col-findings" data-label="Temuan">
+                                    <div>
+                                        @if($findingCount > 0)
+                                            <span class="finding-count">{{ $findingCount }}</span>
+                                        @else
+                                            <span class="cell-empty">—</span>
+                                        @endif
+                                        @if(isset($targetDiffs[$scan->id]))
+                                            @php $diff = $targetDiffs[$scan->id]; @endphp
+                                            <div class="scan-diff-meta">
+                                                +{{ $diff['new'] }} baru · {{ $diff['persisted'] }} tetap · -{{ $diff['fixed'] }} fixed
+                                            </div>
+                                        @endif
+                                    </div>
                                 </td>
-                                <td class="col-time">{{ $scan->created_at->locale('id')->diffForHumans() }}</td>
-                                <td class="col-actions">
+                                <td class="col-time" data-label="Waktu">{{ $scan->created_at->locale('id')->diffForHumans() }}</td>
+                                <td class="col-actions" data-label="Tindakan">
                                     <div class="row-actions">
                                         <a class="btn-row" href="{{ route('scans.show', $scan) }}">
                                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
@@ -95,6 +112,11 @@
                         @endforeach
                     </tbody>
                 </table>
+            </div>
+
+            <div id="history-empty-filtered" class="filtered-empty-state" hidden>
+                <h2>Tidak ada pemindaian yang cocok</h2>
+                <p>Ubah kata kunci pencarian atau pilih filter status lainnya.</p>
             </div>
 
             @if($scans->hasPages())

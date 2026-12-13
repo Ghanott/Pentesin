@@ -6,78 +6,198 @@ const severityLabels = { critical: 'KRITIS', high: 'TINGGI', medium: 'SEDANG', l
 const text = (value) => typeof value === 'string' ? value : JSON.stringify(value ?? '', null, 2);
 const make = (tag, className, value) => { const el = document.createElement(tag); if (className) el.className = className; if (value !== undefined) el.textContent = text(value); return el; };
 
-export function startScanWorkspace(root) {
-    const get = (id) => document.getElementById(id);
-    const modal = get('agent-modal'), transcript = get('agent-transcript'), findingsModal = get('finding-modal');
+function buildCyStyles() {
+    const isLight = document.documentElement.dataset.theme === 'light';
     const colors = getComputedStyle(document.documentElement);
-    const color = (token) => colors.getPropertyValue(token).trim();
-    let agents = new Map(), events = new Map(), selected = null, rendered = new Set();
-    let status = root.dataset.status, cursor = 0, failures = 0, stopped = false, pendingCommand = null;
-    let opener = null, follow = true, topology = '', foundSnapshot = '', previousCount = 0;
-    const cy = cytoscape({ container: get('agent-graph'), elements: [], minZoom: 0.1, maxZoom: 2.2, wheelSensitivity: 0.2, style: [
-        { selector: 'node', style: {
-            shape: 'round-rectangle', width: 176, height: 44, 'corner-radius': 9,
-            'background-fill': 'linear-gradient', 'background-gradient-direction': 'to-bottom',
-            'background-gradient-stop-colors': '#152433 #0d1722',
-            'border-color': '#22364a', 'border-width': 1.5,
-            'shadow-blur': 14, 'shadow-color': '#000', 'shadow-opacity': 0.4, 'shadow-offset-y': 3,
-            label: 'data(label)', 'text-wrap': 'wrap', 'text-max-width': 158,
-            'font-family': 'Poppins, ui-sans-serif, system-ui, sans-serif', 'font-size': 11.5, 'font-weight': 500,
-            color: '#e2e8f0', 'text-valign': 'center', 'text-halign': 'center',
-        } },
-        { selector: 'node[?is_root]', style: {
-            width: 192, height: 48, 'corner-radius': 10, 'border-width': 2,
-            'font-size': 12, 'font-weight': 600,
-        } },
-        { selector: 'edge', style: {
-            width: 1.5, 'curve-style': 'round-taxi', 'taxi-direction': 'downward',
-            'taxi-radius': 12, 'taxi-turn': 28, 'taxi-turn-min-distance': 12,
-            'line-color': '#24374b', 'target-arrow-shape': 'triangle',
-            'target-arrow-color': '#334c66', 'arrow-scale': 0.75,
-        } },
-        { selector: 'edge[status = "running"]', style: {
-            'line-color': color('--accent'), 'target-arrow-color': color('--accent'),
-            width: 2, 'line-style': 'dashed', 'line-dash-pattern': [6, 4]
-        } },
-        { selector: 'edge[status = "completed"]', style: {
-            'line-color': '#234732', 'target-arrow-color': '#3fae5a', width: 1.5
-        } },
-        { selector: 'edge[status = "failed"], edge[status = "crashed"]', style: {
-            'line-color': '#4a2128', 'target-arrow-color': color('--critical'), width: 1.5
-        } },
-        { selector: 'edge[status = "waiting"], edge[status = "queued"]', style: {
-            'line-color': '#3d341c', 'target-arrow-color': color('--warning'),
-            width: 1.2, 'line-style': 'dashed', 'line-dash-pattern': [4, 4]
-        } },
-        { selector: 'node[status = "running"]', style: {
-            'border-color': color('--accent'), 'border-width': 2,
-            'shadow-color': color('--accent'), 'shadow-opacity': 0.25, 'shadow-blur': 22,
-            'background-gradient-stop-colors': '#13303a #0c1c24'
-        } },
-        { selector: 'node[status = "waiting"], node[status = "queued"]', style: {
-            'border-color': color('--warning'), 'border-width': 1.5, 'border-style': 'dashed',
-            'border-dash-pattern': [5, 3], 'shadow-color': color('--warning'), 'shadow-opacity': 0.16, 'shadow-blur': 14,
-            'background-gradient-stop-colors': '#272013 #14110a'
-        } },
-        { selector: 'node[status = "completed"]', style: {
-            'border-color': '#3fae5a', 'border-width': 1.5,
-            'shadow-color': '#3fae5a', 'shadow-opacity': 0.2, 'shadow-blur': 16,
-            'background-gradient-stop-colors': '#13281c #0c1812'
-        } },
-        { selector: 'node[status = "failed"], node[status = "crashed"]', style: {
-            'border-color': color('--critical'), 'border-width': 2,
-            'shadow-color': color('--critical'), 'shadow-opacity': 0.25, 'shadow-blur': 20,
-            'background-gradient-stop-colors': '#32161f #1a0b11'
-        } },
-        { selector: 'node:active', style: { 'border-color': color('--accent'), 'border-width': 2 } },
-        { selector: 'node:selected', style: {
-            'border-color': '#ffffff', 'border-width': 2.5,
-            'shadow-color': '#ffffff', 'shadow-opacity': 0.45, 'shadow-blur': 24
-        } },
+    const token = (name, fallback) => colors.getPropertyValue(name).trim() || fallback;
+
+    const accent = token('--accent', isLight ? '#0d9488' : '#2dd4bf');
+    const warning = token('--warning', isLight ? '#b45309' : '#d29922');
+    const critical = token('--critical', isLight ? '#dc2626' : '#f85149');
+    const good = token('--good', isLight ? '#15803d' : '#3fb950');
+
+    const nodeGrad = isLight ? '#ffffff #f1f5f9' : '#161d27 #0e131a';
+    const nodeBorder = isLight ? '#cbd5e1' : '#2a3340';
+    const nodeInk = isLight ? '#0f172a' : '#f0f3f6';
+    const edgeLine = isLight ? '#cbd5e1' : '#2b3544';
+    const edgeArrow = isLight ? '#64748b' : '#4b596b';
+    const selectedBorder = isLight ? '#0f172a' : '#ffffff';
+
+    return [
+        {
+            selector: 'node',
+            style: {
+                shape: 'round-rectangle',
+                width: 176,
+                height: 44,
+                'corner-radius': 9,
+                'background-fill': 'linear-gradient',
+                'background-gradient-direction': 'to-bottom',
+                'background-gradient-stop-colors': nodeGrad,
+                'border-color': nodeBorder,
+                'border-width': 1.5,
+                'shadow-blur': isLight ? 10 : 14,
+                'shadow-color': isLight ? '#0f172a' : '#000000',
+                'shadow-opacity': isLight ? 0.10 : 0.42,
+                'shadow-offset-y': 3,
+                label: 'data(label)',
+                'text-wrap': 'wrap',
+                'text-max-width': 158,
+                'font-family': 'Plus Jakarta Sans, ui-sans-serif, system-ui, sans-serif',
+                'font-size': 11.5,
+                'font-weight': 600,
+                color: nodeInk,
+                'text-valign': 'center',
+                'text-halign': 'center',
+            },
+        },
+        {
+            selector: 'node[?is_root]',
+            style: {
+                width: 192,
+                height: 48,
+                'corner-radius': 10,
+                'border-width': 2,
+                'font-size': 12,
+                'font-weight': 700,
+            },
+        },
+        {
+            selector: 'edge',
+            style: {
+                width: 1.6,
+                'curve-style': 'round-taxi',
+                'taxi-direction': 'downward',
+                'taxi-radius': 12,
+                'taxi-turn': 28,
+                'taxi-turn-min-distance': 12,
+                'line-color': edgeLine,
+                'target-arrow-shape': 'triangle',
+                'target-arrow-color': edgeArrow,
+                'arrow-scale': 0.78,
+            },
+        },
+        {
+            selector: 'edge[status = "running"]',
+            style: {
+                'line-color': accent,
+                'target-arrow-color': accent,
+                width: 2,
+                'line-style': 'dashed',
+                'line-dash-pattern': [6, 4],
+            },
+        },
+        {
+            selector: 'edge[status = "completed"]',
+            style: {
+                'line-color': isLight ? '#86efac' : '#22543d',
+                'target-arrow-color': good,
+                width: 1.6,
+            },
+        },
+        {
+            selector: 'edge[status = "failed"], edge[status = "crashed"]',
+            style: {
+                'line-color': isLight ? '#fca5a5' : '#5b2129',
+                'target-arrow-color': critical,
+                width: 1.6,
+            },
+        },
+        {
+            selector: 'edge[status = "waiting"], edge[status = "queued"]',
+            style: {
+                'line-color': isLight ? '#fcd34d' : '#4a3d1a',
+                'target-arrow-color': warning,
+                width: 1.3,
+                'line-style': 'dashed',
+                'line-dash-pattern': [4, 4],
+            },
+        },
+        {
+            selector: 'node[status = "running"]',
+            style: {
+                'border-color': accent,
+                'border-width': 2,
+                'shadow-color': accent,
+                'shadow-opacity': isLight ? 0.18 : 0.25,
+                'shadow-blur': 20,
+                'background-gradient-stop-colors': isLight ? '#f0fdfa #ccfbf1' : '#112c30 #0b1c20',
+            },
+        },
+        {
+            selector: 'node[status = "waiting"], node[status = "queued"]',
+            style: {
+                'border-color': warning,
+                'border-width': 1.5,
+                'border-style': 'dashed',
+                'border-dash-pattern': [5, 3],
+                'shadow-color': warning,
+                'shadow-opacity': 0.16,
+                'shadow-blur': 14,
+                'background-gradient-stop-colors': isLight ? '#fffbeb #fef3c7' : '#251e12 #14100a',
+            },
+        },
+        {
+            selector: 'node[status = "completed"]',
+            style: {
+                'border-color': good,
+                'border-width': 1.6,
+                'shadow-color': good,
+                'shadow-opacity': isLight ? 0.14 : 0.20,
+                'shadow-blur': 16,
+                'background-gradient-stop-colors': isLight ? '#f0fdf4 #dcfce7' : '#11261a #0b1710',
+            },
+        },
+        {
+            selector: 'node[status = "failed"], node[status = "crashed"]',
+            style: {
+                'border-color': critical,
+                'border-width': 2,
+                'shadow-color': critical,
+                'shadow-opacity': isLight ? 0.18 : 0.24,
+                'shadow-blur': 18,
+                'background-gradient-stop-colors': isLight ? '#fef2f2 #fee2e2' : '#2d151b #190b0f',
+            },
+        },
+        { selector: 'node:active', style: { 'border-color': accent, 'border-width': 2 } },
+        {
+            selector: 'node:selected',
+            style: {
+                'border-color': selectedBorder,
+                'border-width': 2.5,
+                'shadow-color': selectedBorder,
+                'shadow-opacity': isLight ? 0.22 : 0.4,
+                'shadow-blur': 22,
+            },
+        },
         { selector: 'node.dense', style: { width: 112, height: 34, 'font-size': 9, 'text-max-width': 100, 'corner-radius': 7 } },
         { selector: 'node.tight', style: { width: 84, height: 28, 'font-size': 0, 'corner-radius': 6 } },
         { selector: 'node.unlabeled', style: { label: '' } },
-    ] });
+    ];
+}
+
+export function startScanWorkspace(root) {
+    const get = (id) => document.getElementById(id);
+    const modal = get('agent-modal'), transcript = get('agent-transcript'), findingsModal = get('finding-modal');
+    let agents = new Map(), events = new Map(), selected = null, rendered = new Set();
+    let status = root.dataset.status, cursor = 0, failures = 0, stopped = false, pendingCommand = null;
+    let opener = null, follow = true, topology = '', foundSnapshot = '', previousCount = 0;
+    let currentFindings = [], severityFilter = 'all';
+
+    const cy = cytoscape({
+        container: get('agent-graph'),
+        elements: [],
+        minZoom: 0.1,
+        maxZoom: 2.2,
+        wheelSensitivity: 0.2,
+        style: buildCyStyles(),
+    });
+
+    const onThemeChange = () => {
+        cy.style().fromJson(buildCyStyles()).update();
+    };
+    window.addEventListener('pentesin:theme-change', onThemeChange);
+
     const canSteer = () => Boolean(selected && ['running', 'queued', 'completed', 'failed', 'interrupted'].includes(status));
     const updateComposer = () => {
         const enabled = canSteer();
@@ -91,6 +211,7 @@ export function startScanWorkspace(root) {
             get('message-status').textContent = 'Instruksi dikirim ke agent, bukan shell server.';
         }
     };
+
     function renderCleanToolArgs(args, body) {
         if (!args || typeof args !== 'object') {
             return make('div', 'clean-cmd-box', body);
@@ -124,9 +245,7 @@ export function startScanWorkspace(root) {
             const head = make('div', 'clean-finish-head');
             const isSuccess = args.success !== false;
             const badgeText = isSuccess ? 'Penyelesaian Tugas (Completed)' : 'Tugas Dihentikan / Gagal';
-            head.append(
-                make('span', `finish-badge ${isSuccess ? 'is-success' : 'is-failed'}`, badgeText)
-            );
+            head.append(make('span', `finish-badge ${isSuccess ? 'is-success' : 'is-failed'}`, badgeText));
             if (args.report_to_parent !== undefined) {
                 head.append(make('span', 'finish-meta-tag', args.report_to_parent ? 'Lapor ke induk: Ya' : 'Lapor ke induk: Tidak'));
             }
@@ -139,21 +258,18 @@ export function startScanWorkspace(root) {
                 sec.append(make('div', 'finish-summary-text', String(summaryText)));
                 card.append(sec);
             }
-
             if (args.methodology) {
                 const sec = make('div', 'finish-section');
                 sec.append(make('div', 'finish-sec-title', 'Metodologi:'));
                 sec.append(make('div', 'finish-sec-body', String(args.methodology)));
                 card.append(sec);
             }
-
             if (args.technical_analysis) {
                 const sec = make('div', 'finish-section');
                 sec.append(make('div', 'finish-sec-title', 'Analisis Teknis:'));
                 sec.append(make('div', 'finish-sec-body', String(args.technical_analysis)));
                 card.append(sec);
             }
-
             const findings = Array.isArray(args.findings) ? args.findings.filter(Boolean) : [];
             if (findings.length > 0) {
                 const sec = make('div', 'finish-section');
@@ -167,7 +283,6 @@ export function startScanWorkspace(root) {
                 sec.append(list);
                 card.append(sec);
             }
-
             const openItems = Array.isArray(args.open_items) ? args.open_items.filter(Boolean) : [];
             if (openItems.length > 0) {
                 const sec = make('div', 'finish-section');
@@ -181,7 +296,6 @@ export function startScanWorkspace(root) {
                 sec.append(list);
                 card.append(sec);
             }
-
             const recs = Array.isArray(args.final_recommendations)
                 ? args.final_recommendations.filter(Boolean)
                 : (typeof args.recommendations === 'string' && args.recommendations.trim() ? [args.recommendations] : []);
@@ -197,7 +311,6 @@ export function startScanWorkspace(root) {
                 sec.append(list);
                 card.append(sec);
             }
-
             return card;
         }
         const grid = make('div', 'clean-params-grid');
@@ -485,6 +598,7 @@ export function startScanWorkspace(root) {
         if (!items.length && !transcript.children.length) transcript.append(make('p', 'muted transcript-empty', 'Belum ada aktivitas tercatat untuk agent ini.'));
         if (added && follow) transcript.scrollTop = transcript.scrollHeight;
     };
+
     function openAgent(id, source = null) {
         selected = String(id); opener = source ?? document.activeElement;
         const agent = agents.get(selected); if (!agent) return;
@@ -499,17 +613,33 @@ export function startScanWorkspace(root) {
         get('message-status').textContent = 'Instruksi dikirim ke agent, bukan shell server.';
         appendTranscript(); updateComposer(); if (!modal.open) modal.showModal();
     }
+
     cy.on('tap', 'node', event => openAgent(event.target.id()));
+
     for (const dialog of [modal, findingsModal]) {
         dialog.querySelector('[data-close-dialog]').addEventListener('click', () => dialog.close());
         dialog.addEventListener('click', event => { if (event.target === dialog) { const r = dialog.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close(); } });
         dialog.addEventListener('close', () => { if (dialog === modal) selected = null; opener?.focus?.(); });
     }
+
     transcript.addEventListener('scroll', () => { follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 80; });
     get('scroll-latest').addEventListener('click', () => { follow = true; transcript.scrollTop = transcript.scrollHeight; });
     get('graph-fit').addEventListener('click', () => fitReadable());
     get('graph-zoom-in').addEventListener('click', () => cy.zoom(Math.min(2, cy.zoom() * 1.2)));
     get('graph-zoom-out').addEventListener('click', () => cy.zoom(Math.max(0.2, cy.zoom() / 1.2)));
+
+    const graphCard = get('graph-card');
+    const graphExpandBtn = get('graph-expand');
+    if (graphCard && graphExpandBtn) {
+        graphExpandBtn.addEventListener('click', () => {
+            const expanded = graphCard.classList.toggle('is-expanded');
+            graphExpandBtn.setAttribute('aria-pressed', String(expanded));
+            graphExpandBtn.title = expanded ? 'Keluar layar penuh' : 'Layar penuh';
+            cy.resize();
+            fitReadable();
+        });
+    }
+
     let fitPending = false;
     const fitReadable = () => {
         if (cy.nodes().empty()) return;
@@ -529,6 +659,7 @@ export function startScanWorkspace(root) {
     cy.on('zoom', syncDensity);
     const resize = new ResizeObserver(() => { cy.resize(); if (fitPending) { fitPending = false; refit(); } });
     resize.observe(get('agent-graph'));
+
     const updateAgents = (list) => {
         agents = new Map(list.map(a => [String(a.id), a]));
         const signature = list.map(a => `${a.id}:${a.parent_id ?? ''}`).sort().join('|'), first = cy.nodes().empty();
@@ -599,16 +730,40 @@ export function startScanWorkspace(root) {
             updateComposer();
         }
     };
+
     const showFinding = (f, source) => {
-        opener = source; get('finding-modal-title').textContent = f.title ?? 'Kerentanan';
-        const detail = get('finding-detail'); detail.replaceChildren();
-        const sev = make('span', 'severity', severityLabels[f.severity] ?? f.severity ?? '—'); sev.dataset.severity = f.severity; detail.append(sev);
+        opener = source;
+        get('finding-modal-title').textContent = f.title ?? 'Kerentanan';
+        const detail = get('finding-detail');
+        detail.replaceChildren();
+
+        const topRow = make('div', 'finding-detail-top');
+        const sev = make('span', 'severity', severityLabels[f.severity] ?? f.severity ?? '—');
+        sev.dataset.severity = f.severity;
+        topRow.append(sev);
+
+        if (f.poc_script_code) {
+            const copyBtn = make('button', 'btn-row', 'Salin PoC');
+            copyBtn.type = 'button';
+            copyBtn.addEventListener('click', () => {
+                if (navigator?.clipboard?.writeText) {
+                    navigator.clipboard.writeText(String(f.poc_script_code)).then(() => {
+                        copyBtn.textContent = 'PoC disalin';
+                        setTimeout(() => { copyBtn.textContent = 'Salin PoC'; }, 1800);
+                    }).catch(() => {});
+                }
+            });
+            topRow.append(copyBtn);
+        }
+        detail.append(topRow);
+
         for (const [key, label] of [['target', 'Sasaran'], ['cvss', 'Skor CVSS'], ['cve', 'CVE'], ['cwe', 'CWE'], ['description', 'Deskripsi'], ['impact', 'Dampak'], ['technical_analysis', 'Analisis Teknis'], ['evidence', 'Bukti'], ['poc_description', 'Langkah reproduksi'], ['poc_script_code', 'Kode PoC'], ['remediation_steps', 'Rekomendasi perbaikan'], ['assumptions', 'Asumsi']]) {
             if (f[key] === undefined || f[key] === null || f[key] === '') continue;
             detail.append(make('h3', '', label), make(key === 'poc_script_code' ? 'pre' : 'div', 'report-text', text(f[key])));
         }
         findingsModal.showModal();
     };
+
     const updateArtifacts = (list) => {
         const container = get('scan-artifacts');
         container.replaceChildren();
@@ -638,18 +793,52 @@ export function startScanWorkspace(root) {
         vaLink.insertAdjacentHTML('afterbegin', '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>');
         container.append(vaLink);
     };
-    const updateFindings = (list) => {
-        get('finding-count').textContent = String(list.length);
-        const signature = JSON.stringify(list); if (signature === foundSnapshot) return; foundSnapshot = signature;
-        const container = get('findings'); container.replaceChildren();
-        if (!list.length) { const empty = make('div', 'empty-state panel'); empty.append(make('h3', '', 'Belum ada temuan.'), make('p', '', 'Ini bukan pernyataan bahwa target aman.')); container.append(empty); }
-        for (const f of list) {
+
+    const renderFindingsList = () => {
+        const container = get('findings');
+        container.replaceChildren();
+        const filtered = severityFilter === 'all'
+            ? currentFindings
+            : currentFindings.filter((f) => String(f.severity ?? '').toLowerCase() === severityFilter);
+
+        if (!currentFindings.length) {
+            const empty = make('div', 'empty-state panel');
+            empty.append(make('h3', '', 'Belum ada temuan.'), make('p', '', 'Ini bukan pernyataan bahwa target aman.'));
+            container.append(empty);
+            return;
+        }
+        if (!filtered.length) {
+            const empty = make('div', 'empty-state panel');
+            empty.append(make('h3', '', 'Tidak ada temuan pada tingkat keparahan ini.'), make('p', '', 'Pilih filter Semua untuk melihat seluruh temuan.'));
+            container.append(empty);
+            return;
+        }
+        for (const f of filtered) {
             const btn = make('button', 'finding-card'); btn.type = 'button';
             const sev = make('span', 'severity', severityLabels[f.severity] ?? f.severity ?? '—'); sev.dataset.severity = f.severity;
             const info = make('span'); info.append(make('strong', '', f.title ?? 'Kerentanan'), make('small', '', f.target ?? f.endpoint ?? f.id));
             btn.append(sev, info); btn.addEventListener('click', () => showFinding(f, btn)); container.append(btn);
         }
     };
+
+    const sevFilterBtns = [...document.querySelectorAll('#finding-severity-filters [data-severity-filter]')];
+    for (const btn of sevFilterBtns) {
+        btn.addEventListener('click', () => {
+            severityFilter = btn.dataset.severityFilter || 'all';
+            for (const b of sevFilterBtns) b.classList.toggle('is-active', b === btn);
+            renderFindingsList();
+        });
+    }
+
+    const updateFindings = (list) => {
+        currentFindings = list;
+        get('finding-count').textContent = String(list.length);
+        const signature = JSON.stringify(list);
+        if (signature === foundSnapshot) return;
+        foundSnapshot = signature;
+        renderFindingsList();
+    };
+
     const sendMessage = async () => {
         if (!canSteer()) return;
         const input = get('agent-message');
@@ -667,12 +856,14 @@ export function startScanWorkspace(root) {
         } catch (error) { get('message-status').textContent = error.message; }
         finally { input.disabled = !canSteer(); if (canSteer()) input.focus(); }
     };
+
     get('agent-message-form').addEventListener('submit', event => { event.preventDefault(); sendMessage(); });
     get('agent-message').addEventListener('keydown', event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
             event.preventDefault(); sendMessage();
         }
     });
+
     const tokenBadge = get('scan-tokens-badge');
     if (tokenBadge) {
         tokenBadge.addEventListener('click', () => {
@@ -689,6 +880,7 @@ export function startScanWorkspace(root) {
             }
         });
     }
+
     async function poll() {
         if (stopped) return;
         if (document.hidden) { setTimeout(poll, 5000); return; }
@@ -744,6 +936,12 @@ export function startScanWorkspace(root) {
         } catch (error) { failures++; delay = Math.min(30000, 1000 * 2 ** Math.min(failures, 5)); get('connection-status').dataset.state = 'error'; get('connection-status').textContent = error.message; }
         if (!stopped) setTimeout(poll, delay);
     }
+
     poll();
-    window.addEventListener('pagehide', () => { stopped = true; cy.destroy(); resize.disconnect(); }, { once: true });
+    window.addEventListener('pagehide', () => {
+        stopped = true;
+        window.removeEventListener('pentesin:theme-change', onThemeChange);
+        cy.destroy();
+        resize.disconnect();
+    }, { once: true });
 }

@@ -211,31 +211,80 @@
     };
 @endphp
 <!DOCTYPE html>
-<html lang="{{ $isEn ? 'en' : 'id' }}">
+<html lang="{{ $isEn ? 'en' : 'id' }}" data-theme="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $isEn ? 'Security Assessment Report' : 'Laporan Asesmen Keamanan' }} · {{ $parsedHost }}</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('pentesin-theme');
+                if (t !== 'light' && t !== 'dark') {
+                    t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+                }
+                document.documentElement.dataset.theme = t;
+            } catch (_) {
+                document.documentElement.dataset.theme = 'dark';
+            }
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=poppins:400,500,600,700|jetbrains-mono:400,500,600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.bunny.net/css?family=plus-jakarta-sans:400,500,600,700|jetbrains-mono:400,500,600&display=swap" rel="stylesheet" />
     <style>
-        :root {
-            --font-sans: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        :root,
+        [data-theme='light'] {
+            --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
             --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
             --c-ink: #0f172a;
             --c-muted: #475569;
             --c-subtle: #64748b;
-            --c-border: #e2e8f0;
-            --c-bg: #f8fafc;
+            --c-border: #d8dee6;
+            --c-bg: #f4f6f8;
             --c-surface: #ffffff;
+            --c-surface-alt: #f8fafc;
+            --c-table-head: #f1f5f9;
             --c-primary: #0f172a;
-            --c-accent: #0284c7;
+            --c-accent: #0d9488;
             --c-critical: #dc2626;
             --c-high: #ea580c;
             --c-medium: #d97706;
             --c-low: #2563eb;
             --c-info: #64748b;
+            --c-toolbar-bg: rgba(255, 255, 255, 0.92);
+            --c-toolbar-border: #d8dee6;
+            --c-toolbar-btn-bg: #f4f6f8;
+            --c-toolbar-btn-ink: #334155;
+            --c-code-bg: #0f172a;
+            --c-code-ink: #e2e8f0;
+            --c-rem-bg: #f0fdf4;
+            --c-rem-border: #bbf7d0;
+            --c-rem-title: #15803d;
+            --c-rem-ink: #166534;
+        }
+
+        [data-theme='dark'] {
+            --c-ink: #f0f3f6;
+            --c-muted: #9aa4b2;
+            --c-subtle: #6e7b8b;
+            --c-border: #21262d;
+            --c-bg: #090b0e;
+            --c-surface: #10141a;
+            --c-surface-alt: #161b23;
+            --c-table-head: #161b23;
+            --c-primary: #f0f3f6;
+            --c-accent: #2dd4bf;
+            --c-toolbar-bg: rgba(16, 20, 26, 0.92);
+            --c-toolbar-border: #21262d;
+            --c-toolbar-btn-bg: #161b23;
+            --c-toolbar-btn-ink: #cbd5e1;
+            --c-code-bg: #070a0e;
+            --c-code-ink: #e2e8f0;
+            --c-rem-bg: rgba(63, 185, 80, 0.08);
+            --c-rem-border: rgba(63, 185, 80, 0.28);
+            --c-rem-title: #3fb950;
+            --c-rem-ink: #bbf7d0;
         }
 
         *, *::before, *::after {
@@ -247,7 +296,7 @@
         body {
             font-family: var(--font-sans);
             color: var(--c-ink);
-            background: #0f172a;
+            background: var(--c-bg);
             font-size: 13.5px;
             line-height: 1.65;
             -webkit-font-smoothing: antialiased;
@@ -258,19 +307,21 @@
             position: sticky;
             top: 0;
             z-index: 1000;
-            background: #0b1118;
-            border-bottom: 1px solid #1e293b;
+            background: var(--c-toolbar-bg);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--c-toolbar-border);
             padding: 12px 24px;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 16px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+            flex-wrap: wrap;
+            gap: 12px;
         }
 
         .toolbar-left, .toolbar-right {
             display: flex;
             align-items: center;
+            flex-wrap: wrap;
             gap: 10px;
         }
 
@@ -288,26 +339,31 @@
             transition: all 0.15s ease;
             border: 1px solid transparent;
             font-family: var(--font-sans);
+            white-space: nowrap;
         }
 
-        .btn-toolbar-back {
-            background: #172330;
-            color: #94a3b8;
-            border-color: #273442;
+        .btn-toolbar-back,
+        .btn-toolbar-theme {
+            background: var(--c-toolbar-btn-bg);
+            color: var(--c-toolbar-btn-ink);
+            border-color: var(--c-border);
         }
-        .btn-toolbar-back:hover {
-            color: #ffffff;
-            background: #203042;
+        .btn-toolbar-back:hover,
+        .btn-toolbar-theme:hover {
+            color: var(--c-ink);
+            border-color: var(--c-accent);
         }
 
         .btn-toolbar-print {
-            background: #53d4c3;
-            color: #071d1a;
+            background: var(--c-accent);
+            color: #042f2e;
             font-weight: 600;
         }
+        [data-theme='light'] .btn-toolbar-print {
+            color: #ffffff;
+        }
         .btn-toolbar-print:hover {
-            background: #6fe0d1;
-            box-shadow: 0 0 16px rgba(83, 212, 195, 0.4);
+            filter: brightness(1.08);
         }
 
         .btn-toolbar-ai {
@@ -320,7 +376,6 @@
             background: #1e3a8a;
             color: #ffffff;
             border-color: #3b82f6;
-            box-shadow: 0 0 16px rgba(59, 130, 246, 0.35);
         }
         .btn-toolbar-ai.is-loading {
             opacity: 0.75;
@@ -329,8 +384,8 @@
 
         .lang-switch {
             display: inline-flex;
-            background: #131d28;
-            border: 1px solid #273442;
+            background: var(--c-toolbar-btn-bg);
+            border: 1px solid var(--c-border);
             border-radius: 8px;
             padding: 2px;
         }
@@ -342,25 +397,51 @@
             border-radius: 6px;
             font-size: 12px;
             font-weight: 500;
-            color: #8da1b5;
+            color: var(--c-muted);
             text-decoration: none;
             transition: all 0.15s ease;
         }
         .lang-switch a.active {
-            background: #1e2d3d;
-            color: #ffffff;
+            background: var(--c-surface);
+            color: var(--c-ink);
             font-weight: 600;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
         }
         .lang-switch a:hover:not(.active) {
-            color: #ffffff;
+            color: var(--c-ink);
         }
+
+        .btn-row {
+            display: inline-flex;
+            align-items: center;
+            height: 28px;
+            padding: 0 10px;
+            border-radius: 6px;
+            border: 1px solid var(--c-border);
+            background: var(--c-surface);
+            color: var(--c-ink);
+            font-family: var(--font-sans);
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-row:hover {
+            border-color: var(--c-accent);
+            color: var(--c-accent);
+        }
+
+        .theme-icon-sun { display: none; }
+        .theme-icon-moon { display: block; }
+        [data-theme='dark'] .theme-icon-sun { display: block; }
+        [data-theme='dark'] .theme-icon-moon { display: none; }
 
         /* Document Wrapper */
         .report-page-wrapper {
-            max-width: 900px;
-            margin: 32px auto 64px;
+            max-width: 920px;
+            margin: 28px auto 64px;
             background: var(--c-surface);
-            box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1);
+            border: 1px solid var(--c-border);
+            box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.35);
             border-radius: 12px;
             overflow: hidden;
         }
@@ -430,7 +511,7 @@
             display: grid;
             grid-template-columns: repeat(2, 1fr);
             gap: 18px 24px;
-            background: #f8fafc;
+            background: var(--c-surface-alt);
             border: 1px solid var(--c-border);
             border-radius: 8px;
             padding: 24px;
@@ -495,7 +576,7 @@
             display: flex;
             align-items: flex-start;
             gap: 20px;
-            background: #ffffff;
+            background: var(--c-surface-alt);
             border: 1px solid var(--c-border);
             border-left: 6px solid {{ $postureColor }};
             border-radius: 8px;
@@ -511,7 +592,7 @@
             justify-content: center;
             min-width: 90px;
             padding: 10px;
-            background: #f8fafc;
+            background: var(--c-surface);
             border-radius: 6px;
             border: 1px solid var(--c-border);
             text-align: center;
@@ -563,7 +644,7 @@
             align-items: center;
             justify-content: center;
             padding: 14px 10px;
-            background: #f8fafc;
+            background: var(--c-surface-alt);
             border: 1px solid var(--c-border);
             border-radius: 8px;
             text-align: center;
@@ -671,7 +752,7 @@
         }
 
         .report-table th {
-            background: #f1f5f9;
+            background: var(--c-table-head);
             color: var(--c-ink);
             font-weight: 600;
             text-transform: uppercase;
@@ -722,7 +803,7 @@
         .finding-detail-card {
             border: 1px solid var(--c-border);
             border-radius: 10px;
-            background: #ffffff;
+            background: var(--c-surface);
             margin-bottom: 32px;
             overflow: hidden;
             box-shadow: 0 4px 14px -3px rgba(0, 0, 0, 0.05);
@@ -731,12 +812,13 @@
         }
 
         .finding-detail-header {
-            background: #f8fafc;
+            background: var(--c-surface-alt);
             border-bottom: 1px solid var(--c-border);
             padding: 18px 24px;
             display: flex;
             align-items: flex-start;
             justify-content: space-between;
+            flex-wrap: wrap;
             gap: 16px;
         }
 
@@ -770,7 +852,7 @@
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 12px 18px;
-            background: #f8fafc;
+            background: var(--c-surface-alt);
             border: 1px solid var(--c-border);
             border-radius: 6px;
             padding: 14px 18px;
@@ -798,7 +880,7 @@
         .fmt-val.code {
             font-family: var(--font-mono);
             font-size: 11.5px;
-            color: #0369a1;
+            color: var(--c-accent);
         }
 
         .field-subheading {
@@ -831,11 +913,11 @@
         }
 
         .code-block {
-            background: #090e17;
-            border: 1px solid #1e293b;
+            background: var(--c-code-bg);
+            border: 1px solid var(--c-border);
             border-radius: 8px;
             padding: 14px 16px;
-            color: #e2e8f0;
+            color: var(--c-code-ink);
             font-family: var(--font-mono);
             font-size: 11.5px;
             line-height: 1.6;
@@ -847,8 +929,8 @@
         }
 
         .remediation-box {
-            background: #f0fdf4;
-            border: 1px solid #bbf7d0;
+            background: var(--c-rem-bg);
+            border: 1px solid var(--c-rem-border);
             border-radius: 8px;
             padding: 14px 18px;
             margin-top: 18px;
@@ -856,7 +938,7 @@
         .remediation-box h5 {
             font-size: 12px;
             font-weight: 700;
-            color: #15803d;
+            color: var(--c-rem-title);
             text-transform: uppercase;
             letter-spacing: 0.04em;
             margin-bottom: 6px;
@@ -864,7 +946,7 @@
         .remediation-box p {
             font-size: 12.5px;
             line-height: 1.7;
-            color: #166534;
+            color: var(--c-rem-ink);
             white-space: pre-wrap;
             text-align: justify;
             text-justify: inter-word;
@@ -872,7 +954,7 @@
 
         /* Disclaimer & Sign-off */
         .disclaimer-card {
-            background: #f8fafc;
+            background: var(--c-surface-alt);
             border: 1px solid var(--c-border);
             border-radius: 8px;
             padding: 20px 24px;
@@ -1081,8 +1163,48 @@
             color: #64748b;
         }
 
-        /* PRINT STYLESHEET (High-Quality PDF Rendering) */
+        @media (max-width: 780px) {
+            .report-toolbar {
+                padding: 12px 16px;
+            }
+            .report-page-wrapper {
+                margin: 12px;
+            }
+            .report-content {
+                padding: 24px 18px;
+            }
+            .meta-grid {
+                grid-template-columns: 1fr;
+                padding: 16px;
+            }
+            .severity-cards-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .posture-banner {
+                flex-direction: column;
+            }
+            .report-table {
+                display: block;
+                overflow-x: auto;
+            }
+        }
+
+        /* PRINT STYLESHEET (High-Quality PDF Rendering — always light paper) */
         @media print {
+            :root, [data-theme='dark'], [data-theme='light'] {
+                --c-ink: #0f172a !important;
+                --c-muted: #475569 !important;
+                --c-subtle: #64748b !important;
+                --c-border: #cbd5e1 !important;
+                --c-bg: #ffffff !important;
+                --c-surface: #ffffff !important;
+                --c-surface-alt: #f8fafc !important;
+                --c-table-head: #f1f5f9 !important;
+                --c-rem-bg: #f0fdf4 !important;
+                --c-rem-border: #bbf7d0 !important;
+                --c-rem-title: #15803d !important;
+                --c-rem-ink: #166534 !important;
+            }
             body {
                 background: #ffffff !important;
                 color: #0f172a !important;
@@ -1180,6 +1302,11 @@
         </div>
 
         <div class="toolbar-right">
+            <button type="button" id="report-theme-toggle" class="btn-toolbar btn-toolbar-theme" aria-label="Ganti tema gelap atau terang">
+                <svg class="theme-icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+                <svg class="theme-icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                <span data-report-theme-label>Tema</span>
+            </button>
             <button id="btn-synthesize" type="button" class="btn-toolbar btn-toolbar-ai" title="{{ $isEn ? 'Synthesize professional report narratives in ID & EN with AI' : 'Parafrase narasi laporan profesional dalam ID & EN menggunakan AI' }}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
                 <span id="btn-synthesize-text">{{ $hasAiReport ? ($isEn ? '✨ AI Synthesized' : '✨ Laporan AI Aktif') : ($isEn ? '✨ Synthesize with AI' : '✨ Parafrase Laporan (AI)') }}</span>
@@ -1660,6 +1787,24 @@
     @endphp
 
     <script>
+        (function () {
+            const btn = document.getElementById('report-theme-toggle');
+            const label = btn && btn.querySelector('[data-report-theme-label]');
+            const syncLabel = () => {
+                if (label) {
+                    label.textContent = document.documentElement.dataset.theme === 'light' ? 'Gelap' : 'Terang';
+                }
+            };
+            syncLabel();
+            if (btn) {
+                btn.addEventListener('click', () => {
+                    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+                    document.documentElement.dataset.theme = next;
+                    try { localStorage.setItem('pentesin-theme', next); } catch (_) {}
+                    syncLabel();
+                });
+            }
+        })();
         const btnSynthesize = document.getElementById('btn-synthesize');
         const aiModal = document.getElementById('ai-loading-modal');
         const progressBar = document.getElementById('ai-progress-bar');

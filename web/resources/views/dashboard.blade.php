@@ -1,7 +1,7 @@
 <x-layout title="Pemindaian">
     <div class="scan-launch-page">
-        <header class="launch-heading">
-            <div class="launch-heading-text">
+        <header class="page-header-row">
+            <div>
                 <h1>Pemindaian</h1>
                 <p>Tentukan target dan ruang lingkup pengujian keamanan.</p>
             </div>

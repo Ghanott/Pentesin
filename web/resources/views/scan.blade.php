@@ -63,7 +63,7 @@
                     $tokenTooltip = 'Total token LLM: ' . number_format($tokens, 0, ',', '.') . ($inTokens || $outTokens ? ' (Input: ' . number_format($inTokens, 0, ',', '.') . ' · Output: ' . number_format($outTokens, 0, ',', '.') . ')' : '');
                 @endphp
                 <div class="actions-sub-row" aria-label="Ringkasan penggunaan token AI">
-                    <div id="scan-tokens-badge" class="token-usage-badge" role="status" aria-label="Penggunaan token LLM — klik untuk menyalin rincian" title="{{ $tokenTooltip }} — Klik untuk menyalin" @if($tokens === 0 && !in_array($scan->status, ['running', 'completed', 'stopped'])) style="display: none;" @endif>
+                    <button type="button" id="scan-tokens-badge" class="token-usage-badge" aria-label="Penggunaan token LLM — klik untuk menyalin rincian" title="{{ $tokenTooltip }} — Klik untuk menyalin" @if($tokens === 0 && !in_array($scan->status, ['running', 'completed', 'stopped'])) style="display: none;" @endif>
                         <span class="token-main">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
                             <span id="scan-tokens-val">{{ number_format($tokens, 0, ',', '.') }}</span>
@@ -81,7 +81,7 @@
                                 <span id="scan-tokens-out" class="io-val">{{ number_format($outTokens, 0, ',', '.') }}</span>
                             </span>
                         </span>
-                    </div>
+                    </button>
                 </div>
             </div>
         </header>
@@ -90,18 +90,21 @@
         <div id="scan-error" class="notice error" role="alert" hidden></div>
 
         <div class="detail-grid">
-            <section class="graph-card" aria-labelledby="graph-title">
+            <section id="graph-card" class="graph-card" aria-labelledby="graph-title">
                 <header class="graph-card-head">
                     <h2 id="graph-title">Peta agent</h2>
                     <div class="graph-controls">
-                        <button class="icon-btn" id="graph-fit" aria-label="Tampilkan seluruh graph" title="Muat ulang tampilan">
+                        <button type="button" class="icon-btn" id="graph-fit" aria-label="Tampilkan seluruh graph" title="Muat ulang tampilan">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M21 16v3a2 2 0 0 1-2 2h-3"></path></svg>
                         </button>
-                        <button class="icon-btn" id="graph-zoom-in" aria-label="Perbesar graph" title="Perbesar">
+                        <button type="button" class="icon-btn" id="graph-zoom-in" aria-label="Perbesar graph" title="Perbesar">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                         </button>
-                        <button class="icon-btn" id="graph-zoom-out" aria-label="Perkecil graph" title="Perkecil">
+                        <button type="button" class="icon-btn" id="graph-zoom-out" aria-label="Perkecil graph" title="Perkecil">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        </button>
+                        <button type="button" class="icon-btn" id="graph-expand" aria-label="Perluas peta agent" aria-pressed="false" title="Layar penuh">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
                         </button>
                     </div>
                 </header>
@@ -152,10 +155,19 @@
         </div>
 
         <section class="findings-section">
-            <header class="section-head">
-                <h2>Temuan kerentanan</h2>
-                <p>Kandidat ditampilkan setelah dilaporkan oleh engine. Daftar kosong bukan berarti target aman.</p>
-            </header>
+            <div class="section-head-bar">
+                <header class="section-head">
+                    <h2>Temuan kerentanan</h2>
+                    <p>Kandidat ditampilkan setelah dilaporkan oleh engine. Daftar kosong bukan berarti target aman.</p>
+                </header>
+                <div class="filter-pills" id="finding-severity-filters" role="group" aria-label="Filter keparahan temuan">
+                    <button type="button" class="filter-pill is-active" data-severity-filter="all">Semua</button>
+                    <button type="button" class="filter-pill" data-severity-filter="critical">Kritis</button>
+                    <button type="button" class="filter-pill" data-severity-filter="high">Tinggi</button>
+                    <button type="button" class="filter-pill" data-severity-filter="medium">Sedang</button>
+                    <button type="button" class="filter-pill" data-severity-filter="low">Rendah</button>
+                </div>
+            </div>
             <div id="findings" class="findings-list">
                 <div class="empty-findings">
                     <h3>Belum ada temuan</h3>
@@ -180,13 +192,13 @@
                 <h2 id="agent-modal-title">Aktivitas agent</h2>
                 <span class="agent-modal-badge" id="agent-modal-status"></span>
             </div>
-            <button class="icon-btn modal-close" data-close-dialog aria-label="Tutup aktivitas agent">
+            <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="Tutup aktivitas agent">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </header>
         <div class="terminal-toolbar">
             <span class="console-channel"><span class="console-dot" aria-hidden="true"></span>Aktivitas langsung</span>
-            <button class="text-button" id="scroll-latest">Aktivitas terbaru</button>
+            <button type="button" class="text-button" id="scroll-latest">Aktivitas terbaru</button>
         </div>
         <div id="agent-transcript" class="transcript" tabindex="0" aria-label="Riwayat aktivitas agent"></div>
         <footer class="chat-footer">
@@ -206,7 +218,7 @@
             <div>
                 <h2 id="finding-modal-title"></h2>
             </div>
-            <button class="icon-btn modal-close" data-close-dialog aria-label="Tutup laporan">
+            <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="Tutup laporan">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </header>
