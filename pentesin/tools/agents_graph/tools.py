@@ -538,7 +538,7 @@ async def create_agent(  # noqa: PLR0911, PLR0912, PLR0915
     ctx: RunContextWrapper,
     name: str,
     task: str,
-    inherit_context: bool = False,
+    inherit_context: bool = True,
     skills: list[str] | None = None,
     work_item_ids: list[str] | None = None,
 ) -> str:
@@ -581,10 +581,10 @@ async def create_agent(  # noqa: PLR0911, PLR0912, PLR0915
             recon already mapped, which surfaces are already covered,
             which coverage entry it is picking up. A child that is not
             told what is already known repeats it.
-        inherit_context: Default ``False`` for lean, focused specialist
-            contexts backed by shared ``notes``, ``threat_model``, and
-            ``coverage``; set ``True`` only when the child strictly
-            needs the parent's raw prior conversation history.
+        inherit_context: Default ``True`` so specialists inherit recent
+            parent context (mapped endpoints, auth sessions, findings)
+            and avoid repeating discovery. Set ``False`` only for an
+            isolated clean-slate task.
         skills: List of skill names (e.g. ``["xss", "sql_injection"]``).
             Max 5; prefer 1-3.
         work_item_ids: Optional deep-mode work plan item ids

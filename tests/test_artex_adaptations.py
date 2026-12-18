@@ -186,6 +186,13 @@ def test_evidence_roles_and_verified_quotes_validation() -> None:
     assert quote_errors == []
     assert quotes == ['"role":"admin"']
 
+    ws_quotes, ws_errors = _validate_verified_quotes(
+        ["HTTP/1.1 200 OK\r\nX-Forwarded-Host: evil.example"],
+        "Response:\nHTTP/1.1 200 OK   X-Forwarded-Host: evil.example",
+    )
+    assert ws_errors == []
+    assert ws_quotes == ["HTTP/1.1 200 OK\r\nX-Forwarded-Host: evil.example"]
+
     _, missing_quote_errors = _validate_verified_quotes(
         ["fabricated text"],
         "HTTP/1.1 200 OK\nactual body",
@@ -202,7 +209,7 @@ def test_workflow_prompt_removes_3hop_tax_and_whitebox_noise() -> None:
 
 
 @pytest.mark.asyncio
-async def test_create_agent_defaults_inherit_context_false() -> None:
+async def test_create_agent_defaults_inherit_context_true() -> None:
     captured: dict[str, object] = {}
 
     async def _spawner(**kwargs: object) -> dict[str, object]:
@@ -220,7 +227,7 @@ async def test_create_agent_defaults_inherit_context_false() -> None:
         tool_name="create_agent",
         tool_call_id="call-1",
         tool_arguments="{}",
-        turn_input=[{"role": "user", "content": "huge parent history"}],
+        turn_input=[{"role": "user", "content": "mapped endpoints and cookies"}],
     )
 
     out = json.loads(
@@ -230,6 +237,25 @@ async def test_create_agent_defaults_inherit_context_false() -> None:
         )
     )
     assert out["success"] is True
+    assert captured["parent_history"] == [
+        {"role": "user", "content": "mapped endpoints and cookies"}
+    ]
+
+    captured.clear()
+    out_isolated = json.loads(
+        await create_agent.on_invoke_tool(
+            ctx,
+            json.dumps(
+                {
+                    "name": "Clean Hunter",
+                    "task": "Test /isolated",
+                    "inherit_context": False,
+                    "skills": ["xss"],
+                }
+            ),
+        )
+    )
+    assert out_isolated["success"] is True
     assert captured["parent_history"] == []
 
 

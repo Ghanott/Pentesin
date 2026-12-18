@@ -83,6 +83,9 @@ def test_scan_forwards_context_mode_without_host_mcp(monkeypatch: pytest.MonkeyP
     }))
     assert captured["scan_config"]["context_mode"] is True
     assert captured["scan_id"] == "web-9"
+    assert captured["interactive"] is False
+    assert captured["park_on_resume"] is resume
+    assert captured["allow_user_messages"] is True
     assert captured["scan_config"]["targets"][0]["type"] == "web_application"
     assert captured["mcp_connection_requests"] == []
     assert captured.get('hydrated', False) is resume

@@ -191,10 +191,13 @@ def _normalize_http_exchange_ids(raw: Any) -> tuple[list[str] | None, list[str]]
     errors: list[str] = []
     seen: set[str] = set()
     for index, value in enumerate(raw):
-        if not isinstance(value, str):
+        if isinstance(value, int) and not isinstance(value, bool):
+            request_id = str(value)
+        elif isinstance(value, str):
+            request_id = value.strip()
+        else:
             errors.append(f"http_exchange_ids[{index}] must be a string")
             continue
-        request_id = value.strip()
         if not request_id:
             errors.append(f"http_exchange_ids[{index}] cannot be empty")
             continue
@@ -818,16 +821,20 @@ def _validate_verified_quotes(
         return None, []
     cleaned: list[str] = []
     errors: list[str] = []
+    normalized_evidence: str | None = None
     for idx, quote in enumerate(quotes[:10]):
         text = str(quote or "").strip()
         if not text:
             continue
         if text not in (evidence or ""):
-            errors.append(
-                f"verified_quotes[{idx}]: quote was not found verbatim inside 'evidence'; "
-                "include the exact response/output excerpt in 'evidence' before claiming it"
-            )
-            continue
+            if normalized_evidence is None:
+                normalized_evidence = re.sub(r"\s+", " ", evidence or "")
+            if re.sub(r"\s+", " ", text) not in normalized_evidence:
+                errors.append(
+                    f"verified_quotes[{idx}]: quote was not found verbatim inside 'evidence'; "
+                    "include the exact response/output excerpt in 'evidence' before claiming it"
+                )
+                continue
         cleaned.append(text)
     return cleaned or None, errors
 
@@ -1072,16 +1079,19 @@ async def create_vulnerability_report(
     fix_verification: str | None = None,
     fix_pr_body: str | None = None,
 ) -> str:
-    """File a vulnerability report — one report per fully-verified finding.
+    """File a vulnerability report — one report per reproduced or traced finding.
 
-    **When to file**: you have a concrete vulnerability with a working
-    proof-of-concept and you're 100% sure it's a real issue.
+    **When to file**: you have a confirmed vulnerability with a working PoC,
+    a reproduced security weakness/misconfiguration with concrete evidence, or
+    a complete static source→sink trace whose runtime execution is blocked
+    (set ``confidence`` to ``medium``/``low`` with ``confidence_rationale``
+    and calibrate CVSS honestly rather than withholding the finding).
 
     **When NOT to file**:
 
-    - General security observations without a specific vulnerability.
-    - Suspicions you haven't confirmed with a PoC.
-    - Tracking multiple vulnerabilities at once — one report per vuln.
+    - Benign observations, 404s, or noise without a security weakness.
+    - Pure guesses with neither a reproduced PoC nor a concrete trace.
+    - Tracking multiple distinct vulnerabilities at once — one report per vuln.
     - Re-reporting something you (or another agent) already filed.
     - Known-CVE dependency / supply-chain findings that can't be
       dynamically PoC'd — a vulnerable dependency version pinned in a
@@ -1090,27 +1100,26 @@ async def create_vulnerability_report(
 
     **Reporting and severity gate**:
 
-    - A reachable endpoint, unusual response, weak configuration, or
-      reconnaissance artifact is not by itself a vulnerability. File a
-      report only when the PoC demonstrates an unauthorized security
-      consequence or a realistic, fully validated path to one.
-    - Score only the reasonable final impact supported by the PoC. Do
-      not score speculative pivots or consequences that require another
-      unverified vulnerability.
+    - Score only the reasonable impact supported by your PoC or evidence.
+      Do not inflate severity on speculative pivots — instead downgrade
+      severity cleanly (``Info`` / ``Low`` / ``Medium``) and document
+      preconditions. Never silently discard a reproduced weakness in notes
+      just because it lacks full exploitation or RCE/data dump.
     - Network reachability and missing authentication affect
       exploitability; neither creates Confidentiality, Integrity, or
       Availability impact by itself.
     - Public metadata, internal-looking names or addresses, software
       versions, intended client-side code, and source maps without
-      secrets or restricted source normally have ``C:N``.
-    - Configuration and transport observations require a realistic
-      attacker-controlled exploit and direct security impact. Client
-      errors, compatibility issues, fingerprinting, and attack-surface
-      discovery alone should not be filed as vulnerabilities.
+      secrets normally have ``C:N`` (Info/Low when worth surfacing).
+    - Concrete security misconfigurations and transport/header flaws
+      (e.g. Host/``X-Forwarded-Host`` injection, permissive CORS with
+      credentials, missing auth session cookie flags, exposed admin/debug
+      surfaces, missing auth rate-limits) SHOULD be filed at their
+      calibrated severity with a reproducible ``curl``/script PoC.
     - Before filing, verify that the impact narrative, PoC, and every
-      non-None CVSS impact metric describe the same demonstrated
-      consequence. When evidence is incomplete, lower the metric or
-      continue validation; never choose a higher value "to be safe."
+      non-None CVSS impact metric align with the observed consequence. When
+      evidence is partial, lower ``confidence`` or the affected metric
+      instead of dropping the report.
 
     Automatic LLM-based **deduplication** rejects reports that describe
     the same root cause on the same asset as an existing report. If you
@@ -1369,14 +1378,13 @@ async def create_vulnerability_report(
         cve: ``CVE-YYYY-NNNNN`` if certain, else omit.
         cwe: ``CWE-NNN`` (most specific child) if certain, else omit.
         code_locations: White-box findings — list of location objects.
-        http_exchange_ids: Proxy request IDs that prove this finding.
-            Copy these IDs from ``list_requests`` or ``view_request``.
-            For a finding validated over HTTP, capture and inspect the
-            supporting exchanges and include their IDs here before filing.
-            Include relevant baseline/control requests as well as the exploit.
-            Omit only when the finding has no captured HTTP evidence (for
-            example a static-only code finding). Never invent IDs or drop
-            them to bypass a verification error; retry the capture instead.
+        http_exchange_ids: Optional proxy request IDs that prove this finding.
+            Copy exact IDs from ``list_requests`` or ``view_request`` ONLY
+            when you captured the proving exchanges through the Caido proxy
+            (include baseline/control requests as well as the exploit).
+            Omit this field when validated directly via terminal commands
+            (``curl``, Python scripts, scanners) or for static-only findings.
+            Never invent or guess IDs.
             If the result carries a ``warning`` that the IDs were not
             stored, the finding is filed without them: attach them with
             ``update_vulnerability_report`` once the proxy responds.

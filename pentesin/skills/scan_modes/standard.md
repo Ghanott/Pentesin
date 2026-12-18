@@ -22,7 +22,7 @@ Black-box web and API assessment combining fast high-signal triage with structur
 
 ## Phase 2: Business Logic & Trust Boundaries
 
-Map how the application enforces rules before spraying payloads:
+Map how the application enforces rules before spraying payloads, and save mutating `POST`/`PUT`/`PATCH`/`DELETE` sequences plus active session cookies/tokens in `notes` (`category="recon_clues"`) for `business_logic` / `idor` follow-up:
 - **Critical workflows**: login, registration, password reset, checkout/payments, profile/account settings, admin actions
 - **Role & tenant boundaries**: which object IDs, org IDs, or endpoints isolate User A from User B or Admin
 - **State transitions**: multi-step flows, status flags, coupons/quotas, idempotency

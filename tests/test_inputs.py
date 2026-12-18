@@ -62,6 +62,16 @@ def test_child_initial_input_no_consecutive_same_role(parent_history: list[Any])
     assert all(prev != nxt for prev, nxt in pairwise(roles))
 
 
+def test_child_initial_input_bounds_oversized_parent_history() -> None:
+    history = [{"role": "assistant", "content": f"step-{i}: " + ("x" * 2000)} for i in range(40)]
+    result = child_initial_input(**_child_kwargs(history))
+
+    content = result[0]["content"]
+    assert "step-39:" in content
+    assert "step-0:" not in content
+    assert len(content) < 26_000
+
+
 def _cache_points(model_name: str) -> Any:
     extra = make_model_settings(None, model_name=model_name).extra_args or {}
     return extra.get("cache_control_injection_points")

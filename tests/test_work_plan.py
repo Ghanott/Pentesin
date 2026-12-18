@@ -240,16 +240,30 @@ def test_work_plan_artifact_written_for_deep_mode_only(
     assert not (std_report.get_run_dir() / WORK_PLAN_FILENAME).exists()
 
 
-def test_factory_registers_work_plan_tools_only_in_deep_mode_with_descriptions() -> None:
-    deep_root = factory.build_pentesin_agent(is_root=True, scan_mode="deep")
-    deep_child = factory.build_pentesin_agent(is_root=False, scan_mode="deep")
-    std_root = factory.build_pentesin_agent(is_root=True, scan_mode="standard")
+def test_factory_registers_work_plan_tools_only_in_deep_mode_with_descriptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pentesin.config import loader  # noqa: PLC0415
+
+    monkeypatch.delenv("PENTESIN_CONTEXT_WORK_PLAN", raising=False)
+    monkeypatch.setattr(loader, "_cached", None)
+    default_deep_root = factory.build_pentesin_agent(is_root=True, scan_mode="deep")
+    expected = {"add_work_plan_item", "update_work_plan_item", "list_work_plan"}
+    assert expected.isdisjoint({t.name for t in default_deep_root.tools})
+
+    monkeypatch.setenv("PENTESIN_CONTEXT_WORK_PLAN", "true")
+    monkeypatch.setattr(loader, "_cached", None)
+    try:
+        deep_root = factory.build_pentesin_agent(is_root=True, scan_mode="deep")
+        deep_child = factory.build_pentesin_agent(is_root=False, scan_mode="deep")
+        std_root = factory.build_pentesin_agent(is_root=True, scan_mode="standard")
+    finally:
+        monkeypatch.setattr(loader, "_cached", None)
 
     deep_root_names = [t.name for t in deep_root.tools]
     deep_child_names = [t.name for t in deep_child.tools]
     std_root_names = [t.name for t in std_root.tools]
 
-    expected = {"add_work_plan_item", "update_work_plan_item", "list_work_plan"}
     assert expected <= set(deep_root_names)
     assert expected <= set(deep_child_names)
     assert expected.isdisjoint(std_root_names)

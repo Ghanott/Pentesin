@@ -7,15 +7,6 @@ description: Exhaustive black-box security assessment with full enumeration, dee
 
 Exhaustive black-box web and API assessment. Maximum attack-surface discovery, deep protocol/parser testing, and multi-step vulnerability chaining.
 
-## Dynamic Work Plan Discipline (Deep Mode)
-
-- Start by calling `list_work_plan` to read the initial scope-seeded work items (`origin="initial_scope"`).
-- Keep the plan grounded in target facts: whenever recon or testing reveals concrete new surfaces (subdomains, endpoints, auth/session flows, upload/webhook handlers, hidden JS routes, API schemas), register focused follow-up work items with `add_work_plan_item(..., source_evidence=...)`.
-- **Never populate generic vulnerability templates blindly.** Only add items justified by actual scope or observed target evidence.
-- Keep **work plan** distinct from **coverage**: work plan tracks *work to execute* (`pending` / `in_progress` / `done` / `blocked` / `not_applicable` / `needs_follow_up`); `record_coverage` records the *security assessment conclusion* (`reported` / `no_issue_found` / `ruled_out` / `not_applicable` / `needs_follow_up`).
-- Schedule work by passing `work_item_ids=[...]` to `create_agent`, monitor status via `view_agent_graph` and `list_work_plan`, and handle `[Work plan recovery]` notices whenever a subagent fails, stops, or completes without closing its item (review partial notes/coverage and reassign or close explicitly — never assume unfinished items are `done`).
-- On every `update_work_plan_item` transition, record the responsible agent (`owner_agent_id`/`owner_agent_name`), clear `reason`, and evidence/ledger links (`evidence_ref`, `coverage_entry_id`, `finding_id`): `done` requires both `reason` and an evidence/coverage/finding ref; `blocked`, `not_applicable`, and `needs_follow_up` require `reason`.
-
 ## Phase 1: Exhaustive Reconnaissance & Discovery
 
 - **Subdomain & Host Enumeration**: enumerate subdomains, virtual hosts, and open ports/services across the authorized scope
@@ -25,10 +16,10 @@ Exhaustive black-box web and API assessment. Maximum attack-surface discovery, d
 
 ## Phase 2: Application & State Machine Modeling
 
-Build a complete model of workflows and invariants:
-- **User flows & state machines**: trace every transition (e.g., Created -> Verified -> Paid -> Fulfilled -> Refunded)
+Build a complete model of workflows and invariants before leaving recon:
+- **User flows & state machines**: record concrete mutating endpoints (`POST`/`PUT`/`PATCH`/`DELETE`), ordered step transitions (e.g., Created -> Verified -> Paid -> Fulfilled -> Refunded), and exact body/token/cookie requirements in `notes` (`category="recon_clues"`) so `business_logic` specialists can immediately test invariant violations
 - **Trust boundaries**: identify gateway-to-microservice hops, internal APIs, webhook callbacks, and cross-tenant boundaries
-- **Implicit assumptions**: identify client-side enforcement, hidden fields, unverified step tokens, and idempotency keys
+- **Implicit assumptions**: identify client-side enforcement, hidden fields, unverified step tokens, price/quota/quantity parameters, and idempotency keys
 
 ## Phase 3: Comprehensive Vulnerability Testing
 

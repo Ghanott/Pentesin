@@ -222,6 +222,11 @@ class ContextSettings(BaseSettings):
         alias="PENTESIN_CONTEXT_TOOL_RAG_TOPK",
         validation_alias=_pentesin_alias("CONTEXT_TOOL_RAG_TOPK"),
     )
+    work_plan: bool = Field(
+        default=False,
+        alias="PENTESIN_CONTEXT_WORK_PLAN",
+        validation_alias=_pentesin_alias("CONTEXT_WORK_PLAN"),
+    )
 
 
 class RuntimeSettings(BaseSettings):

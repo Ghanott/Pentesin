@@ -449,6 +449,7 @@ class AgentCoordinator:
                     self.statuses[target_agent_id],
                 )
                 return False
+            prev_status = self.statuses.get(target_agent_id)
             runtime = self.runtimes.setdefault(target_agent_id, AgentRuntime())
             runtime.mailbox.append(dict(message))
             self.pending_counts[target_agent_id] = self.pending_counts.get(target_agent_id, 0) + 1
@@ -465,7 +466,7 @@ class AgentCoordinator:
             runtime.wake.set()
             stream = runtime.stream
             interrupt_on_message = runtime.interrupt_on_message
-        if stream is not None and interrupt and interrupt_on_message:
+        if stream is not None and interrupt and interrupt_on_message and prev_status != "waiting":
             stream.cancel(mode="immediate")
         await self._maybe_snapshot()
         return True

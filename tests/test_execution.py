@@ -1335,6 +1335,110 @@ async def test_idle_auto_resumes_stop_after_their_budget() -> None:
 
 
 @pytest.mark.asyncio
+async def test_agent_awaiting_running_child_never_exhausts_idle_budget() -> None:
+    """A parent waiting on a still-running child is not wedged."""
+    coordinator = AgentCoordinator()
+    await coordinator.register("root", "pentesin", parent_id=None)
+    await coordinator.register("child", "recon", parent_id="root")
+    await coordinator.park_waiting("root", wait_kind="agents")
+
+    for _ in range(execution._MAX_IDLE_AUTO_RESUMES):
+        await coordinator.record_idle_resume("root")
+
+    assert (
+        await execution._plain_waiting_timeout(coordinator, "root")
+        == execution._WAITING_AUTO_RESUME_TIMEOUT_S
+    )
+    await coordinator.set_status("child", "completed")
+    assert await execution._plain_waiting_timeout(coordinator, "root") is None
+
+
+@pytest.mark.asyncio
+async def test_start_parked_noninteractive_waits_for_wake_then_exits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Headless web resume wakes on user command, runs autonomously, and exits."""
+    coordinator = AgentCoordinator()
+    await coordinator.register("root", "pentesin", parent_id=None)
+    await coordinator.set_status("root", "failed")
+    calls: list[Any] = []
+    monkeypatch.setattr(
+        execution,
+        "_run_cycle",
+        _scripted_cycle(coordinator, "root", ["completed"], calls),
+    )
+
+    async def _send_after_park() -> None:
+        await asyncio.sleep(0.05)
+        sent = await coordinator.send("root", {"from": "user", "content": "Continue scan"})
+        assert sent is True
+
+    waker = asyncio.create_task(_send_after_park())
+    await execution.run_agent_loop(
+        agent=MagicMock(),
+        initial_input=[],
+        run_config=MagicMock(),
+        context={"agent_id": "root", "parent_id": None},
+        max_turns=5,
+        coordinator=coordinator,
+        agent_id="root",
+        interactive=False,
+        session=None,
+        start_parked=True,
+        event_sink=None,
+        hooks=None,
+    )
+    await waker
+
+    assert len(calls) == 1
+    assert calls[0][0]["content"] == "Continue scan"
+    assert coordinator.statuses["root"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_live_user_intercept_interrupts_and_redirects_headless_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """User chat/intercept while running cancels active stream and steers next cycle."""
+    coordinator = AgentCoordinator()
+    await coordinator.register("root", "pentesin", parent_id=None)
+    calls: list[Any] = []
+    stream = _RecordingStream()
+
+    async def _cycle(*_args: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs.get("input_data"))
+        if len(calls) == 1:
+            await coordinator.attach_stream("root", stream)
+            sent = await coordinator.send("root", {"from": "user", "content": "Fokus ke /admin"})
+            assert sent is True
+            assert stream.cancelled is True
+            await coordinator.detach_stream("root", stream)
+            return MagicMock(final_output="interrupted")
+        await coordinator.set_status("root", "completed")
+        return MagicMock(final_output="done")
+
+    monkeypatch.setattr(execution, "_run_cycle", _cycle)
+    await execution.run_agent_loop(
+        agent=MagicMock(),
+        initial_input="start",
+        run_config=MagicMock(),
+        context={"agent_id": "root", "parent_id": None, "allow_user_messages": True},
+        max_turns=5,
+        coordinator=coordinator,
+        agent_id="root",
+        interactive=False,
+        session=None,
+        start_parked=False,
+        event_sink=None,
+        hooks=None,
+    )
+
+    assert len(calls) == 2
+    assert calls[1][0]["content"] == "Fokus ke /admin"
+    assert coordinator.statuses["root"] == "completed"
+
+
+@pytest.mark.asyncio
 async def test_wait_kind_survives_a_snapshot_round_trip() -> None:
     coordinator = AgentCoordinator()
     await coordinator.register("root", "pentesin", parent_id=None)

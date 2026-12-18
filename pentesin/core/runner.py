@@ -207,6 +207,8 @@ async def run_pentesin_scan(
     extra_files: list[dict[str, Any]] | Awaitable[list[dict[str, Any]] | None] | None = None,
     coordinator: AgentCoordinator | None = None,
     interactive: bool = False,
+    park_on_resume: bool = False,
+    allow_user_messages: bool = False,
     max_turns: int = DEFAULT_MAX_TURNS,
     max_budget_usd: float | None = None,
     budget_policy: BudgetPolicy = "stop",
@@ -313,7 +315,8 @@ async def run_pentesin_scan(
     hydrate_coverage_from_disk(state_dir)
     hydrate_threat_models_from_disk(state_dir)
     hydrate_work_plan_from_disk(state_dir)
-    if not is_resume:
+    ctx_settings = getattr(settings, "context", None)
+    if not is_resume and getattr(ctx_settings, "work_plan", False):
         seed_initial_work_plan(scan_config)
 
     root_id: str | None = None
@@ -580,6 +583,7 @@ async def run_pentesin_scan(
             "agent_id": root_id,
             "parent_id": None,
             "interactive": interactive,
+            "allow_user_messages": bool(interactive or allow_user_messages),
             "spawn_child_agent": spawn_child_agent,
             "scan_targets": build_scan_targets(scan_config),
             "max_context_images": settings.runtime.max_context_images,
@@ -642,7 +646,9 @@ async def run_pentesin_scan(
             agent_id=root_id,
             interactive=interactive,
             session=root_session,
-            start_parked=bool(interactive and is_resume and root_status != "running"),
+            start_parked=bool(
+                (interactive or park_on_resume) and is_resume and root_status != "running"
+            ),
             event_sink=event_sink,
             hooks=hooks,
         )

@@ -709,6 +709,9 @@ _WORK_PLAN_TOOLS: tuple[Tool, ...] = (
     list_work_plan,
 )
 
+# Coordinator-only tools omitted from leaf specialists so their tool catalog stays lean.
+_ROOT_ONLY_TOOLS: tuple[Tool, ...] = (list_reports, get_report, save_threat_model)
+
 # Extra tools registered for scan agents. Mirrors
 # ``pentesin.runtime.backends.register_backend``: register before the first
 # ``build_pentesin_agent`` call and every agent (root + children) gets them.
@@ -799,6 +802,7 @@ def build_pentesin_agent(
     web_search_ready = is_web_search_configured()
     web_fetch_ready = is_web_get_contents_configured()
     settings = load_settings()
+    context_settings = getattr(settings, "context", None)
     normalized_mode = (
         "standard" if scan_mode == "quick" else str(scan_mode or "deep").strip().lower()
     )
@@ -807,23 +811,24 @@ def build_pentesin_agent(
         for tool in _BASE_TOOLS
         if not (tool is web_search and not web_search_ready)
         and not (tool is web_get_contents and not web_fetch_ready)
+        and (is_root or not any(tool is excluded for excluded in _ROOT_ONLY_TOOLS))
     ]
-    if normalized_mode == "deep":
+    if normalized_mode == "deep" and getattr(context_settings, "work_plan", False):
         active_base_tools.extend(_WORK_PLAN_TOOLS)
     agent_tools = [*_EXTRA_TOOLS, *(extra_tools or [])]
-    if interactive:
-        # Yielding to the user is only meaningful when one is attached.
+    if interactive and is_root:
+        # Yielding to the user is only meaningful on the root agent.
         agent_tools.append(wait_for_user)
     if is_root:
         tools: list[Tool] = [*active_base_tools, *agent_tools, finish_tool]
     else:
         tools = [*active_base_tools, *agent_tools, agent_finish]
-        if settings.context.tool_rag:
+        if getattr(context_settings, "tool_rag", False):
             rag_query = tool_rag_query or f"{name} {' '.join(skills or ())}"
             tools, _projected = project_tools(
                 rag_query,
                 tools,
-                top_k=settings.context.tool_rag_top_k,
+                top_k=getattr(context_settings, "tool_rag_top_k", 12),
             )
     _ensure_unique_tool_names(tools)
     tools = [

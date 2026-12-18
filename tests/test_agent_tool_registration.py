@@ -110,11 +110,22 @@ def test_no_override_renders_builtin_prompt() -> None:
 
 def test_wait_for_user_is_interactive_only() -> None:
     """Yielding to the user is meaningless when no user is attached."""
-    interactive = factory.build_pentesin_agent(is_root=True, interactive=True)
+    interactive_root = factory.build_pentesin_agent(is_root=True, interactive=True)
+    interactive_child = factory.build_pentesin_agent(is_root=False, interactive=True)
     autonomous = factory.build_pentesin_agent(is_root=True, interactive=False)
 
-    assert "wait_for_user" in [t.name for t in interactive.tools]
+    assert "wait_for_user" in [t.name for t in interactive_root.tools]
+    assert "wait_for_user" not in [t.name for t in interactive_child.tools]
     assert "wait_for_user" not in [t.name for t in autonomous.tools]
+
+
+def test_leaf_agents_omit_root_only_coordination_tools() -> None:
+    root_names = {t.name for t in factory.build_pentesin_agent(is_root=True).tools}
+    child_names = {t.name for t in factory.build_pentesin_agent(is_root=False).tools}
+
+    root_only = {"list_reports", "get_report", "save_threat_model"}
+    assert root_only <= root_names
+    assert root_only.isdisjoint(child_names)
 
 
 def test_wait_for_agents_is_available_in_both_modes() -> None:

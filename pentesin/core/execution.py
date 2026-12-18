@@ -23,6 +23,7 @@ from openai import (
 )
 
 from pentesin.config import codex
+from pentesin.core.agents import TERMINAL_STATUSES
 from pentesin.core.hooks import (
     BudgetExceededError,
     BudgetPausedError,
@@ -275,6 +276,86 @@ async def run_agent_loop(
         request_log.reset_call_context(token)
 
 
+async def _has_pending_messages(coordinator: AgentCoordinator, agent_id: str) -> bool:
+    async with coordinator._lock:
+        return coordinator.pending_counts.get(agent_id, 0) > 0
+
+
+async def _consume_live_intercept(
+    coordinator: AgentCoordinator,
+    agent_id: str,
+    session: Session | None,
+    *,
+    interactive: bool,
+    status: Status | None,
+) -> tuple[bool, list[Any]]:
+    """Drain queued live messages after a cycle ends unless interactive or terminal."""
+    if interactive or status in TERMINAL_STATUSES:
+        return False, []
+    if not await _has_pending_messages(coordinator, agent_id):
+        return False, []
+    _, pending_items = await coordinator.consume_pending(agent_id, include_items=(session is None))
+    await coordinator.reset_recovery(agent_id)
+    return True, (pending_items if session is None else [])
+
+
+async def _raise_if_budget_stopped(
+    coordinator: AgentCoordinator,
+    agent_id: str,
+    context: dict[str, Any],
+) -> None:
+    if coordinator.budget_stopped:
+        await coordinator.set_status(agent_id, "stopped")
+        raise BudgetExceededError("scan budget reached")
+    if coordinator.reserve_stopped and context.get("parent_id") is not None:
+        await coordinator.set_status(agent_id, "stopped")
+        raise SubagentBudgetReservedError("scan reached the sub-agent budget reserve")
+
+
+async def _await_headless_resume(
+    coordinator: AgentCoordinator,
+    agent_id: str,
+    session: Session | None,
+) -> tuple[bool, list[Any]]:
+    """Wait once for a queued resume command in a non-interactive web run."""
+    woke = await coordinator.wait_for_message(agent_id, timeout=15.0)
+    await coordinator.attach_runtime(agent_id, resumable=False)
+    if coordinator.budget_stopped:
+        await coordinator.set_status(agent_id, "stopped")
+        raise BudgetExceededError("scan budget reached")
+    if not woke:
+        return False, []
+    _, pending_items = await coordinator.consume_pending(agent_id, include_items=(session is None))
+    return True, (pending_items if session is None else [])
+
+
+async def _handle_wait_timeout(coordinator: AgentCoordinator, agent_id: str) -> bool:
+    """Handle waiting timeout; return False when parked as stalled instead of resuming."""
+    if not await _other_agents_running(coordinator, agent_id):
+        idle_resumes = await coordinator.record_idle_resume(agent_id)
+        if idle_resumes >= _MAX_IDLE_AUTO_RESUMES:
+            logger.warning(
+                "agent %s auto-resumed %d times without hearing from anyone; "
+                "leaving it parked until a real message arrives",
+                agent_id,
+                idle_resumes,
+            )
+            await coordinator.park_waiting(agent_id, wait_kind="stalled")
+            await _notify_parent_on_stall(coordinator, agent_id)
+            return False
+    logger.info("agent %s reached its waiting timeout; auto-resuming", agent_id)
+    await coordinator.send(
+        agent_id,
+        {
+            "from": "system",
+            "type": "auto_resume",
+            "content": "Waiting timeout reached. Resuming execution.",
+        },
+        interrupt=False,
+    )
+    return True
+
+
 async def _run_agent_loop(
     *,
     agent: Any,
@@ -293,8 +374,8 @@ async def _run_agent_loop(
     await coordinator.attach_runtime(
         agent_id,
         session=session,
-        interrupt_on_message=interactive,
-        resumable=interactive,
+        interrupt_on_message=interactive or bool(context.get("allow_user_messages")),
+        resumable=interactive or start_parked,
     )
     result: RunResultBase | None = None
 
@@ -302,17 +383,18 @@ async def _run_agent_loop(
         session, initial_input, start_parked=start_parked
     )
 
-    budget_stopped = coordinator.budget_stopped
     reserve_stopped = coordinator.reserve_stopped
-    if budget_stopped:
-        await coordinator.set_status(agent_id, "stopped")
-        raise BudgetExceededError("scan budget reached")
-    if reserve_stopped and context.get("parent_id") is not None:
-        await coordinator.set_status(agent_id, "stopped")
-        raise SubagentBudgetReservedError("scan reached the sub-agent budget reserve")
+    await _raise_if_budget_stopped(coordinator, agent_id, context)
 
     if reserve_stopped and start_parked and interactive and context.get("parent_id") is None:
         await coordinator.send(agent_id, _reserve_notice(coordinator.root_finish_tool))
+
+    if start_parked and not interactive:
+        woke_resume, first_cycle_input = await _await_headless_resume(
+            coordinator, agent_id, session
+        )
+        if not woke_resume:
+            return result
 
     if not (start_parked and interactive):
         with contextlib.suppress(BudgetPausedError):
@@ -340,41 +422,15 @@ async def _run_agent_loop(
         except asyncio.CancelledError:
             return result
 
-        if coordinator.budget_stopped:
-            await coordinator.set_status(agent_id, "stopped")
-            raise BudgetExceededError("scan budget reached")
-
-        if coordinator.reserve_stopped and context.get("parent_id") is not None:
-            await coordinator.set_status(agent_id, "stopped")
-            raise SubagentBudgetReservedError("scan reached the sub-agent budget reserve")
+        await _raise_if_budget_stopped(coordinator, agent_id, context)
 
         if woke:
             # Real input is real progress, so the nudge budget starts over. A bare
             # auto-resume is not: it must not hand a wedged agent a fresh budget.
             await coordinator.reset_recovery(agent_id)
             await coordinator.reset_idle_resumes(agent_id)
-        else:
-            idle_resumes = await coordinator.record_idle_resume(agent_id)
-            if idle_resumes >= _MAX_IDLE_AUTO_RESUMES:
-                logger.warning(
-                    "agent %s auto-resumed %d times without hearing from anyone; "
-                    "leaving it parked until a real message arrives",
-                    agent_id,
-                    idle_resumes,
-                )
-                await coordinator.park_waiting(agent_id, wait_kind="stalled")
-                await _notify_parent_on_stall(coordinator, agent_id)
-                continue
-            logger.info("agent %s reached its waiting timeout; auto-resuming", agent_id)
-            await coordinator.send(
-                agent_id,
-                {
-                    "from": "system",
-                    "type": "auto_resume",
-                    "content": "Waiting timeout reached. Resuming execution.",
-                },
-                interrupt=False,
-            )
+        elif not await _handle_wait_timeout(coordinator, agent_id):
+            continue
 
         await coordinator.consume_pending(agent_id)
         with contextlib.suppress(BudgetPausedError):
@@ -613,13 +669,7 @@ async def _run_until_lifecycle(
     said_to_user = False
 
     while True:
-        if coordinator.budget_stopped:
-            await coordinator.set_status(agent_id, "stopped")
-            raise BudgetExceededError("scan budget reached")
-
-        if coordinator.reserve_stopped and context.get("parent_id") is not None:
-            await coordinator.set_status(agent_id, "stopped")
-            raise SubagentBudgetReservedError("scan reached the sub-agent budget reserve")
+        await _raise_if_budget_stopped(coordinator, agent_id, context)
 
         try:
             if interactive:
@@ -675,6 +725,16 @@ async def _run_until_lifecycle(
             interactive and not said_to_user and await coordinator.resume_silent_user_wait(agent_id)
         )
         status = await _agent_status(coordinator, agent_id)
+        intercepted, intercept_input = await _consume_live_intercept(
+            coordinator,
+            agent_id,
+            session,
+            interactive=interactive,
+            status=status,
+        )
+        if intercepted:
+            input_data = intercept_input
+            continue
         if status != "running" and not silent_yield:
             await coordinator.reset_recovery(agent_id)
             return result
@@ -743,6 +803,18 @@ _WAITING_AUTO_RESUME_TIMEOUT_S = 300.0
 _MAX_IDLE_AUTO_RESUMES = 3
 
 
+async def _other_agents_running(
+    coordinator: AgentCoordinator,
+    agent_id: str,
+) -> bool:
+    """True while another agent is actively running (so a waiter is not wedged)."""
+    async with coordinator._lock:
+        return any(
+            aid != agent_id and status == "running"
+            for aid, status in coordinator.statuses.items()
+        )
+
+
 async def _plain_waiting_timeout(
     coordinator: AgentCoordinator,
     agent_id: str,
@@ -753,7 +825,8 @@ async def _plain_waiting_timeout(
     the user can message any agent, so an agent awaiting a human parks
     indefinitely whether or not it is the root. Only an agent awaiting other
     agents is re-checked on a timer, and only until it has spent its idle
-    budget re-parking without hearing anything.
+    budget re-parking without hearing anything (unless another agent is still
+    actively running).
     """
     async with coordinator._lock:
         status = coordinator.statuses.get(agent_id)
@@ -762,9 +835,13 @@ async def _plain_waiting_timeout(
         gated = runtime.user_wake_required if runtime is not None else False
         wait_kind = coordinator.wait_kinds.get(agent_id)
         idle_resumes = coordinator.idle_resume_counts.get(agent_id, 0)
+        other_running = any(
+            aid != agent_id and state == "running"
+            for aid, state in coordinator.statuses.items()
+        )
     if status != "waiting" or has_error or gated:
         return None
-    if wait_kind != "agents" or idle_resumes >= _MAX_IDLE_AUTO_RESUMES:
+    if wait_kind != "agents" or (idle_resumes >= _MAX_IDLE_AUTO_RESUMES and not other_running):
         return None
     return _WAITING_AUTO_RESUME_TIMEOUT_S
 
@@ -883,7 +960,11 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
                     )
             finally:
                 await coordinator.detach_stream(agent_id, stream)
-            if _is_empty_model_response(stream) and model_retries < _MAX_TRANSIENT_MODEL_RETRIES:
+            if (
+                not await _has_pending_messages(coordinator, agent_id)
+                and _is_empty_model_response(stream)
+                and model_retries < _MAX_TRANSIENT_MODEL_RETRIES
+            ):
                 model_retries += 1
                 delay = _transient_model_retry_delay(model_retries)
                 logger.warning(

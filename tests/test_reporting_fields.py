@@ -1619,6 +1619,13 @@ def test_http_exchange_id_limit_applies_after_deduplication() -> None:
     assert request_ids == ["1042"]
 
 
+def test_http_exchange_ids_accepts_integers() -> None:
+    request_ids, errors = _normalize_http_exchange_ids([1042, "1088", 1042])
+
+    assert errors == []
+    assert request_ids == ["1042", "1088"]
+
+
 async def test_http_exchange_ids_must_exist_in_current_proxy_project(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

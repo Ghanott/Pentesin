@@ -458,6 +458,24 @@ def _prompt_cache_extra_args(model_name: str) -> dict[str, Any] | None:
     }
 
 
+_MAX_INHERITED_HISTORY_ITEMS = 24
+_MAX_INHERITED_HISTORY_CHARS = 24_000
+
+
+def _render_inherited_history(parent_history: list[Any]) -> str:
+    """Serialize recent parent history within a bounded character budget."""
+    recent = scrub_images_from_items(parent_history[-_MAX_INHERITED_HISTORY_ITEMS:])
+    while len(recent) > 1:
+        rendered = json.dumps(recent, ensure_ascii=False, default=str)
+        if len(rendered) <= _MAX_INHERITED_HISTORY_CHARS:
+            return rendered
+        recent = recent[1:]
+    rendered = json.dumps(recent, ensure_ascii=False, default=str)
+    if len(rendered) > _MAX_INHERITED_HISTORY_CHARS:
+        return f"{rendered[:_MAX_INHERITED_HISTORY_CHARS]}... [truncated]"
+    return rendered
+
+
 def child_initial_input(
     *,
     name: str,
@@ -475,11 +493,7 @@ def child_initial_input(
     """
     parts: list[str] = []
     if parent_history:
-        rendered = json.dumps(
-            scrub_images_from_items(parent_history),
-            ensure_ascii=False,
-            default=str,
-        )
+        rendered = _render_inherited_history(parent_history)
         parts.append(
             "== Inherited context from parent (background only) ==\n"
             f"{rendered}\n"
