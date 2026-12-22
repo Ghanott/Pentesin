@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Pentesin</title>
+  <path fill="#ed572a" d="M5 53 11 24C14 9 24 2 38 2c14 0 24 10 22 24S46 50 33 50c-5 0-9-1-13-4l-2 10C16 65 3 63 5 53Z"/>
+  <circle cx="35.5" cy="26" r="14" fill="#fff0ce"/>
+  <path d="M29 28q5 8 13-2" fill="none" stroke="#10383a" stroke-width="4" stroke-linecap="round"/>
+</svg>

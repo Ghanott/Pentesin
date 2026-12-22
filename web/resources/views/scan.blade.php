@@ -89,27 +89,29 @@
         <div class="detail-grid">
             <section id="graph-card" class="graph-card" aria-labelledby="graph-title">
                 <header class="graph-card-head">
-                    <h2 id="graph-title">Peta agent</h2>
+                    <h2 id="graph-title">Peta <em>agen</em></h2>
                     <div class="graph-controls">
-                        <button type="button" class="icon-btn" id="graph-fit" aria-label="Tampilkan seluruh graph" title="Muat ulang tampilan">
+                        <button type="button" class="icon-btn" id="graph-fit" aria-label="Tampilkan seluruh peta" title="Tampilkan seluruh peta">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M21 16v3a2 2 0 0 1-2 2h-3"></path></svg>
                         </button>
-                        <button type="button" class="icon-btn" id="graph-zoom-in" aria-label="Perbesar graph" title="Perbesar">
+                        <span id="graph-scale">100%</span>
+                        <button type="button" class="icon-btn" id="graph-zoom-in" aria-label="Perbesar peta" title="Perbesar">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                         </button>
-                        <button type="button" class="icon-btn" id="graph-zoom-out" aria-label="Perkecil graph" title="Perkecil">
+                        <button type="button" class="icon-btn" id="graph-zoom-out" aria-label="Perkecil peta" title="Perkecil">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                         </button>
-                        <button type="button" class="icon-btn" id="graph-expand" aria-label="Perluas peta agent" aria-pressed="false" title="Layar penuh">
+                        <button type="button" class="icon-btn" id="graph-expand" aria-label="Perluas peta agen" aria-pressed="false" title="Layar penuh">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
                         </button>
                     </div>
                 </header>
 
                 <div class="graph-stage">
-                    <div id="agent-graph" aria-label="Graph hubungan agent"></div>
+                    <div id="agent-graph" aria-label="Peta hubungan agen"></div>
                     <div class="graph-empty" id="graph-empty">
-                        <h3>Menunggu agent pertama</h3>
+                        <img src="{{ asset('pentesin-mark.svg') }}" width="46" height="46" alt="">
+                        <h3>Menunggu agen pertama</h3>
                         <p>Peta muncul setelah runner memulai pengujian.</p>
                     </div>
                 </div>
@@ -119,7 +121,7 @@
                     <span><i class="legend-marker waiting"></i>Menunggu</span>
                     <span><i class="legend-marker completed"></i>Selesai</span>
                     <span><i class="legend-marker failed"></i>Gagal</span>
-                    <span class="graph-tip">Klik agent untuk membuka aktivitas</span>
+                    <span class="graph-tip">Pilih agen untuk melihat aktivitas</span>
                 </footer>
             </section>
 

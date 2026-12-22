@@ -7,21 +7,10 @@ const text = (value) => typeof value === 'string' ? value : JSON.stringify(value
 const make = (tag, className, value) => { const el = document.createElement(tag); if (className) el.className = className; if (value !== undefined) el.textContent = text(value); return el; };
 
 function buildCyStyles() {
-    const isLight = document.documentElement.dataset.theme === 'light';
     const colors = getComputedStyle(document.documentElement);
-    const token = (name, fallback) => colors.getPropertyValue(name).trim() || fallback;
-
-    const accent = token('--accent', isLight ? '#0d9488' : '#2dd4bf');
-    const warning = token('--warning', isLight ? '#b45309' : '#d29922');
-    const critical = token('--critical', isLight ? '#dc2626' : '#f85149');
-    const good = token('--good', isLight ? '#15803d' : '#3fb950');
-
-    const nodeGrad = isLight ? '#ffffff #f1f5f9' : '#161d27 #0e131a';
-    const nodeBorder = isLight ? '#cbd5e1' : '#2a3340';
-    const nodeInk = isLight ? '#0f172a' : '#f0f3f6';
-    const edgeLine = isLight ? '#cbd5e1' : '#2b3544';
-    const edgeArrow = isLight ? '#64748b' : '#4b596b';
-    const selectedBorder = isLight ? '#0f172a' : '#ffffff';
+    const token = name => colors.getPropertyValue(name).trim();
+    const ink = token('--ink');
+    const border = token('--border-strong');
 
     return [
         {
@@ -29,149 +18,72 @@ function buildCyStyles() {
             style: {
                 shape: 'round-rectangle',
                 width: 176,
-                height: 44,
-                'corner-radius': 9,
-                'background-fill': 'linear-gradient',
-                'background-gradient-direction': 'to-bottom',
-                'background-gradient-stop-colors': nodeGrad,
-                'border-color': nodeBorder,
-                'border-width': 1.5,
-                'shadow-blur': isLight ? 10 : 14,
-                'shadow-color': isLight ? '#0f172a' : '#000000',
-                'shadow-opacity': isLight ? 0.10 : 0.42,
-                'shadow-offset-y': 3,
-                label: 'data(label)',
+                height: 62,
+                'corner-radius': 10,
+                'background-color': token('--surface'),
+                'border-color': border,
+                'border-width': 2,
+                label: 'data(caption)',
                 'text-wrap': 'wrap',
-                'text-max-width': 158,
-                'font-family': 'Plus Jakarta Sans, ui-sans-serif, system-ui, sans-serif',
-                'font-size': 11.5,
+                'text-max-width': 160,
+                'font-family': 'JetBrains Mono, monospace',
+                'font-size': 13,
                 'font-weight': 600,
-                color: nodeInk,
+                'line-height': 1.55,
+                color: ink,
                 'text-valign': 'center',
                 'text-halign': 'center',
-            },
-        },
-        {
-            selector: 'node[?is_root]',
-            style: {
-                width: 192,
-                height: 48,
-                'corner-radius': 10,
-                'border-width': 2,
-                'font-size': 12,
-                'font-weight': 700,
+                'overlay-opacity': 0,
             },
         },
         {
             selector: 'edge',
             style: {
-                width: 1.6,
+                width: 2,
                 'curve-style': 'round-taxi',
                 'taxi-direction': 'downward',
-                'taxi-radius': 12,
-                'taxi-turn': 28,
-                'taxi-turn-min-distance': 12,
-                'line-color': edgeLine,
+                'taxi-radius': 8,
+                'taxi-turn': '50%',
+                'line-color': border,
                 'target-arrow-shape': 'triangle',
-                'target-arrow-color': edgeArrow,
-                'arrow-scale': 0.78,
+                'target-arrow-color': border,
+                'arrow-scale': 0.85,
             },
         },
+        ...[
+            ['running', '--accent'], ['completed', '--good'],
+            ['failed', '--critical'], ['crashed', '--critical'],
+            ['waiting', '--warning'], ['queued', '--warning'],
+        ].flatMap(([state, variable]) => {
+            const color = token(variable);
+            return [
+                { selector: `node[status = "${state}"]`, style: { 'border-color': color } },
+                { selector: `edge[status = "${state}"]`, style: { 'line-color': color, 'target-arrow-color': color } },
+            ];
+        }),
         {
-            selector: 'edge[status = "running"]',
+            selector: 'node[?is_root]',
             style: {
-                'line-color': accent,
-                'target-arrow-color': accent,
-                width: 2,
-                'line-style': 'dashed',
-                'line-dash-pattern': [6, 4],
-            },
-        },
-        {
-            selector: 'edge[status = "completed"]',
-            style: {
-                'line-color': isLight ? '#86efac' : '#22543d',
-                'target-arrow-color': good,
-                width: 1.6,
-            },
-        },
-        {
-            selector: 'edge[status = "failed"], edge[status = "crashed"]',
-            style: {
-                'line-color': isLight ? '#fca5a5' : '#5b2129',
-                'target-arrow-color': critical,
-                width: 1.6,
-            },
-        },
-        {
-            selector: 'edge[status = "waiting"], edge[status = "queued"]',
-            style: {
-                'line-color': isLight ? '#fcd34d' : '#4a3d1a',
-                'target-arrow-color': warning,
-                width: 1.3,
-                'line-style': 'dashed',
-                'line-dash-pattern': [4, 4],
-            },
-        },
-        {
-            selector: 'node[status = "running"]',
-            style: {
-                'border-color': accent,
-                'border-width': 2,
-                'shadow-color': accent,
-                'shadow-opacity': isLight ? 0.18 : 0.25,
-                'shadow-blur': 20,
-                'background-gradient-stop-colors': isLight ? '#f0fdfa #ccfbf1' : '#112c30 #0b1c20',
+                'background-color': '#ffcf92',
+                color: '#10383a',
+                'border-width': 3,
+                'corner-radius': 16,
             },
         },
         {
             selector: 'node[status = "waiting"], node[status = "queued"]',
-            style: {
-                'border-color': warning,
-                'border-width': 1.5,
-                'border-style': 'dashed',
-                'border-dash-pattern': [5, 3],
-                'shadow-color': warning,
-                'shadow-opacity': 0.16,
-                'shadow-blur': 14,
-                'background-gradient-stop-colors': isLight ? '#fffbeb #fef3c7' : '#251e12 #14100a',
-            },
+            style: { 'border-style': 'dashed', 'border-dash-pattern': [6, 4] },
         },
         {
-            selector: 'node[status = "completed"]',
-            style: {
-                'border-color': good,
-                'border-width': 1.6,
-                'shadow-color': good,
-                'shadow-opacity': isLight ? 0.14 : 0.20,
-                'shadow-blur': 16,
-                'background-gradient-stop-colors': isLight ? '#f0fdf4 #dcfce7' : '#11261a #0b1710',
-            },
+            selector: 'edge[status = "waiting"], edge[status = "queued"]',
+            style: { 'line-style': 'dashed', 'line-dash-pattern': [6, 4] },
         },
         {
-            selector: 'node[status = "failed"], node[status = "crashed"]',
-            style: {
-                'border-color': critical,
-                'border-width': 2,
-                'shadow-color': critical,
-                'shadow-opacity': isLight ? 0.18 : 0.24,
-                'shadow-blur': 18,
-                'background-gradient-stop-colors': isLight ? '#fef2f2 #fee2e2' : '#2d151b #190b0f',
-            },
+            selector: 'node:selected, node:active',
+            style: { 'outline-color': ink, 'outline-width': 2, 'outline-offset': 4 },
         },
-        { selector: 'node:active', style: { 'border-color': accent, 'border-width': 2 } },
-        {
-            selector: 'node:selected',
-            style: {
-                'border-color': selectedBorder,
-                'border-width': 2.5,
-                'shadow-color': selectedBorder,
-                'shadow-opacity': isLight ? 0.22 : 0.4,
-                'shadow-blur': 22,
-            },
-        },
-        { selector: 'node.dense', style: { width: 112, height: 34, 'font-size': 9, 'text-max-width': 100, 'corner-radius': 7 } },
-        { selector: 'node.tight', style: { width: 84, height: 28, 'font-size': 0, 'corner-radius': 6 } },
+        { selector: 'node.dense', style: { width: 134, height: 48, 'font-size': 10, 'text-max-width': 126 } },
+        { selector: 'node.tight', style: { width: 110, height: 40, 'font-size': 8, 'text-max-width': 102 } },
         { selector: 'node.unlabeled', style: { label: '' } },
     ];
 }
@@ -189,7 +101,6 @@ export function startScanWorkspace(root) {
         elements: [],
         minZoom: 0.1,
         maxZoom: 2.2,
-        wheelSensitivity: 0.2,
         style: buildCyStyles(),
     });
 
@@ -635,6 +546,7 @@ export function startScanWorkspace(root) {
             const expanded = graphCard.classList.toggle('is-expanded');
             graphExpandBtn.setAttribute('aria-pressed', String(expanded));
             graphExpandBtn.title = expanded ? 'Keluar layar penuh' : 'Layar penuh';
+            graphExpandBtn.setAttribute('aria-label', graphExpandBtn.title);
             cy.resize();
             fitReadable();
         });
@@ -643,13 +555,14 @@ export function startScanWorkspace(root) {
     let fitPending = false;
     const fitReadable = () => {
         if (cy.nodes().empty()) return;
-        cy.fit(undefined, 52);
+        cy.fit(undefined, cy.width() < 480 ? 16 : 32);
         if (cy.zoom() > 1.0) cy.zoom(1.0);
         cy.center();
     };
     const refit = () => fitReadable();
     const syncDensity = () => {
         cy.nodes().toggleClass('unlabeled', cy.zoom() < 0.34);
+        get('graph-scale').textContent = Math.round(cy.zoom() * 100) + '%';
     };
     const applyDensity = (count) => {
         const dense = count > 12 && count <= 30, tight = count > 30;
@@ -666,10 +579,12 @@ export function startScanWorkspace(root) {
         cy.batch(() => {
             for (const node of cy.nodes()) if (!agents.has(node.id())) cy.remove(node);
             for (const a of list) {
-                const name = a.name ?? a.id;
+                const name = String(a.name || a.id).replace(/\s+/g, ' ');
+                const letters = Array.from(name);
+                const title = letters.length > 19 ? letters.slice(0, 18).join('') + '…' : name;
                 const data = {
                     id: String(a.id),
-                    label: name,
+                    caption: `${title}\n${statuses[a.status] ?? '—'}`,
                     status: a.status,
                     is_root: !a.parent_id
                 };
@@ -700,10 +615,10 @@ export function startScanWorkspace(root) {
         if (!list.length) {
             const empty = get('graph-empty'), heading = empty.querySelector('h3'), note = empty.querySelector('p');
             if (terminal.has(status)) {
-                heading.textContent = 'Tidak ada agent tercatat';
-                note.textContent = 'Runner berhenti sebelum sempat menjalankan agent.';
+                heading.textContent = 'Tidak ada agen tercatat';
+                note.textContent = 'Runner berhenti sebelum sempat menjalankan agen.';
             } else {
-                heading.textContent = 'Menunggu agent pertama';
+                heading.textContent = 'Menunggu agen pertama';
                 note.textContent = 'Peta muncul setelah runner memulai pengujian.';
             }
         }
@@ -714,6 +629,7 @@ export function startScanWorkspace(root) {
             const btn = make('button', 'agent-row'); btn.type = 'button'; btn.dataset.agentId = String(a.id);
             const dot = make('span', 'agent-dot'); dot.dataset.status = a.status ?? '';
             const label = make('span', 'agent-row-name', a.name ?? a.id);
+            label.title = label.textContent;
             const state = make('span', 'agent-row-state', statuses[a.status] ?? a.status ?? '—'); state.dataset.status = a.status ?? '';
             btn.append(dot, label, state);
             btn.addEventListener('click', () => openAgent(a.id, btn));

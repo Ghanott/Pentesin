@@ -9,6 +9,11 @@ export default defineConfig({
             input: ['resources/css/app.css', 'resources/js/app.js'],
             refresh: true,
             fonts: [
+                bunny('Fraunces', {
+                    weights: [600],
+                    styles: ['normal', 'italic'],
+                    preload: false,
+                }),
                 bunny('Plus Jakarta Sans', {
                     weights: [400, 500, 600, 700],
                 }),

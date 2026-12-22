@@ -10,7 +10,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ $title }} · Pentesin</title>
+    <x-favicon />
+    <title>{{ $title }} - Pentesin</title>
     <script>
         (function () {
             try {
@@ -27,6 +28,9 @@
             }
         })();
     </script>
+    @if(request()->routeIs('settings', 'scans.show'))
+        @fonts
+    @endif
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
@@ -36,9 +40,9 @@
     <div class="app-shell">
         <aside id="app-sidebar" class="navigation" aria-label="Navigasi aplikasi">
             <div class="sidebar-header">
-                <a class="brand" href="{{ route('dashboard') }}">
-                    <span class="brand-mark" aria-hidden="true">#p<span class="brand-cursor">_</span></span>
-                    <span class="brand-name">pentesin</span>
+                <a class="brand" href="{{ route('dashboard') }}" aria-label="Pentesin">
+                    <img src="{{ asset('pentesin-mark.svg') }}" width="32" height="32" alt="">
+                    <span class="brand-name">pentesin<span aria-hidden="true">.</span></span>
                 </a>
                 <button
                     type="button"
