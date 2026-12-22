@@ -647,6 +647,10 @@ async def run_pentesin_scan(
             root_status = coordinator.statuses.get(root_id)
 
         set_scan_phase("agent_loop")
+        if context_mode_enabled:
+            report("Context Mode: aktif (auto-triage & spill)")
+        else:
+            report("Agent berjalan")
         result = await run_agent_loop(
             agent=root_agent,
             initial_input=initial_input,

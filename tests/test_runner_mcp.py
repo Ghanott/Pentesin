@@ -209,6 +209,7 @@ async def test_runner_context_mode_failure_does_not_abort_scan(
         status_sink=phases.append,
     )
     assert "Context Mode unavailable; continuing without it" in phases
+    assert phases[-1] == "Context Mode: aktif (auto-triage & spill)"
 
 
 @pytest.mark.asyncio

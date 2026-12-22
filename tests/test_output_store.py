@@ -8,7 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from pentesin.agents.factory import _bound_exec_output, _maybe_append_root_delegation_nudge
+from pentesin.agents.factory import (
+    _bound_exec_output,
+    _bound_result,
+    _maybe_append_root_delegation_nudge,
+)
 from pentesin.tools.output_store import (
     WORKSPACE_SPILL_DIR,
     bound_and_store,
@@ -234,3 +238,26 @@ def test_root_delegation_nudge_triggers_only_without_children() -> None:
     )
     child_outputs = [_maybe_append_root_delegation_nudge(with_child, "ok") for _ in range(10)]
     assert all("Orchestration Note" not in out for out in child_outputs)
+
+
+async def test_context_mode_skips_auto_summary_for_state_tools() -> None:
+    spilled: dict[str, str] = {}
+
+    async def writer(output_id: str, full_text: str) -> str | None:
+        path = f"{WORKSPACE_SPILL_DIR}/{output_id}.txt"
+        spilled[path] = full_text
+        return path
+
+    configure_spill_writer(writer)
+    configure_context_mode(enabled=True, max_lines=10, max_bytes=1_500)
+
+    urls = " ".join(f"https://example.test/api/u?id={i}" for i in range(60))
+    payload = '{"note": "' + urls + '"}'
+    note_result = await _bound_result(payload, tool_name="search_notes")
+    assert "### [Smart Recon]" not in note_result
+    assert WORKSPACE_SPILL_DIR in note_result
+    assert note_result.startswith('{"note": "')
+
+    web_result = await _bound_result(payload, tool_name="web_get_contents")
+    assert "### [Smart Recon]" in web_result
+    assert WORKSPACE_SPILL_DIR in web_result

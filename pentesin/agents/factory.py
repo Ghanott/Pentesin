@@ -167,11 +167,20 @@ _UNTRUSTED_OUTPUT_TOOLS: frozenset[str] = frozenset(
 )
 
 
+_AUTO_SUMMARY_TOOLS: frozenset[str] = frozenset({"web_search", "web_get_contents"})
+
+
 async def _bound_result(result: Any, *, tool_name: str | None = None) -> Any:
     if not isinstance(result, str):
         return result
     max_lines, max_bytes = _tool_output_limits()
-    bounded = await bound_and_store(result, max_lines=max_lines, max_bytes=max_bytes)
+    auto_compress = is_context_mode_enabled() and tool_name in _AUTO_SUMMARY_TOOLS
+    bounded = await bound_and_store(
+        result,
+        max_lines=max_lines,
+        max_bytes=max_bytes,
+        auto_compress=auto_compress,
+    )
     if tool_name in _UNTRUSTED_OUTPUT_TOOLS and load_settings().context.untrusted_output_boundary:
         return wrap_untrusted_output(bounded, source=tool_name)
     return bounded
