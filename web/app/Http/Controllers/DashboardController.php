@@ -151,7 +151,7 @@ class DashboardController extends Controller
             'target' => $scan->target,
             'instruction' => 'Retest temuan '.($finding['id'] ?? $findingId).': '.($finding['title'] ?? ''),
             'mode' => 'standard',
-            'context_mode' => (bool) $scan->context_mode,
+            'context_mode' => (bool) ($scan->context_mode || $scan->smart_recon),
             'smart_recon' => false,
             'noise_profile' => $scan->noise_profile ?: 'off',
             'auth_credentials' => $scan->auth_credentials,
@@ -1270,7 +1270,7 @@ class DashboardController extends Controller
             'user_id' => $request->user()->id, 'target' => $data['target'], 'instruction' => $data['instruction'] ?? '',
             'mode' => $mode, 'noise_profile' => $data['noise_profile'] ?? 'off', 'auth_credentials' => $authCredentials ?: null,
             'integration_snapshot' => $integration?->runnerPayload(),
-            'context_mode' => (bool) ($data['context_mode'] ?? false), 'smart_recon' => (bool) ($data['smart_recon'] ?? false), 'kind' => 'scan', 'status' => 'queued', 'llm_profile_id' => $profile->id,
+            'context_mode' => (bool) ($data['context_mode'] ?? $data['smart_recon'] ?? false), 'smart_recon' => false, 'kind' => 'scan', 'status' => 'queued', 'llm_profile_id' => $profile->id,
             'max_budget' => $data['max_budget'] ?? null, 'llm_snapshot' => $profile->runnerProfile(), 'findings' => [],
         ]);
 

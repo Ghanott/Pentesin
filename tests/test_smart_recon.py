@@ -124,13 +124,13 @@ def test_compress_recon_output_jsonl() -> None:
 
 
 def test_smart_recon_prompt_isolation_when_off() -> None:
-    # Prompt with smart_recon False / omitted
-    prompt_off = render_scope_prompt({"smart_recon": False})
+    # Prompt with context_mode / smart_recon False / omitted
+    prompt_off = render_scope_prompt({"context_mode": False, "smart_recon": False})
     prompt_omitted = render_scope_prompt({})
 
-    assert "SMART RECON (active this run)" not in prompt_off
+    assert "CONTEXT MODE (active this run)" not in prompt_off
     assert "triage_recon_data" not in prompt_off
-    assert "SMART RECON (active this run)" not in prompt_omitted
+    assert "CONTEXT MODE (active this run)" not in prompt_omitted
     assert prompt_off == prompt_omitted
 
 
@@ -155,8 +155,13 @@ def test_mixed_scanner_preview_discloses_omitted_records() -> None:
 
 def test_smart_recon_prompt_active_when_on() -> None:
     prompt_on = render_scope_prompt({"smart_recon": True})
-    assert "SMART RECON (active this run)" in prompt_on
+    assert "CONTEXT MODE (active this run)" in prompt_on
     assert "triage_recon_data" in prompt_on
+    assert "harvest_api_surface" in prompt_on
+
+    prompt_ctx = render_scope_prompt({"context_mode": True})
+    assert "CONTEXT MODE (active this run)" in prompt_ctx
+    assert prompt_ctx == prompt_on
 
 
 def test_smart_recon_cli_flag(monkeypatch: pytest.MonkeyPatch) -> None:

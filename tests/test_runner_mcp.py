@@ -161,6 +161,7 @@ def _wire_runner(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
 async def test_runner_context_mode_is_opt_in_and_preserves_supplied_requests(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any, enabled: bool
 ) -> None:
+    monkeypatch.setenv("PENTESIN_CONTEXT_MODE_MCP", "true")
     _wire_runner(monkeypatch, tmp_path)
 
     async def create_session(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -196,6 +197,7 @@ async def test_runner_context_mode_is_opt_in_and_preserves_supplied_requests(
 async def test_runner_context_mode_failure_does_not_abort_scan(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
+    monkeypatch.setenv("PENTESIN_CONTEXT_MODE_MCP", "true")
     _wire_runner(monkeypatch, tmp_path)
     phases: list[str] = []
     await runner.run_pentesin_scan(
@@ -207,6 +209,30 @@ async def test_runner_context_mode_failure_does_not_abort_scan(
         status_sink=phases.append,
     )
     assert "Context Mode unavailable; continuing without it" in phases
+
+
+@pytest.mark.asyncio
+async def test_runner_context_mode_uses_python_mode_without_node_mcp_by_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.delenv("PENTESIN_CONTEXT_MODE_MCP", raising=False)
+    _wire_runner(monkeypatch, tmp_path)
+    captured: list[McpConnectionRequest] = []
+    original_register = mcp_pkg.McpRegistry.register
+
+    def capture(registry: Any, request: McpConnectionRequest) -> Any:
+        captured.append(request)
+        return original_register(registry, request)
+
+    monkeypatch.setattr(mcp_pkg.McpRegistry, "register", capture)
+    await runner.run_pentesin_scan(
+        scan_config={"targets": [], "context_mode": True},
+        scan_id="web-17",
+        image="img",
+        coordinator=AgentCoordinator(),
+        mcp_connection_requests=[],
+    )
+    assert captured == []
 
 
 @pytest.mark.asyncio

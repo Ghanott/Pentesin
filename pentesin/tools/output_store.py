@@ -11,7 +11,9 @@ from __future__ import annotations
 import logging
 import secrets
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from pentesin.recon.compressor import compress_recon_output
 
 
 if TYPE_CHECKING:
@@ -25,8 +27,15 @@ _WORKSPACE_SPILL_NOTICE = (
     "[... {lines} lines ({bytes} bytes) truncated — full output saved to {path} "
     "in the sandbox; read it with exec_command (e.g. `sed -n`, `grep`, `cat`) ...]"
 )
+_CONTEXT_MODE_SPILL_NOTICE = (
+    "[... Context Mode auto-summarized {lines} lines ({bytes} bytes); "
+    "full raw output saved to {path} in the sandbox (read with `sed -n`, `grep`, `cat` "
+    "to verify details or coverage) ...]"
+)
 
 WORKSPACE_SPILL_DIR = "/workspace/.tool-output"
+CONTEXT_MODE_MAX_LINES = 400
+CONTEXT_MODE_MAX_BYTES = 16 * 1024
 
 # Longest possible workspace path, used only to reserve notice bytes.
 _SAMPLE_WORKSPACE_PATH = f"{WORKSPACE_SPILL_DIR}/{'0' * 32}.txt"
@@ -35,6 +44,7 @@ if TYPE_CHECKING:
     SpillWriter = Callable[[str, str], Awaitable[str | None]]
 
 _spill: dict[str, SpillWriter] = {}
+_context_mode: dict[str, Any] = {"enabled": False}
 _BOUNDARY_NONCE: str = secrets.token_hex(8)
 
 
@@ -64,6 +74,50 @@ def configure_spill_writer(writer: SpillWriter | None) -> None:
         _spill.pop("writer", None)
     else:
         _spill["writer"] = writer
+
+
+def configure_context_mode(
+    *,
+    enabled: bool = False,
+    max_lines: int | None = None,
+    max_bytes: int | None = None,
+) -> None:
+    """Enable or disable unified Context Mode auto-summarization and tighter caps."""
+    _context_mode.clear()
+    _context_mode["enabled"] = bool(enabled)
+    if enabled:
+        _context_mode["max_lines"] = (
+            max_lines if isinstance(max_lines, int) and max_lines > 0 else CONTEXT_MODE_MAX_LINES
+        )
+        _context_mode["max_bytes"] = (
+            max_bytes
+            if isinstance(max_bytes, int) and max_bytes >= 1024
+            else CONTEXT_MODE_MAX_BYTES
+        )
+
+
+def is_context_mode_enabled() -> bool:
+    """Return True when unified Context Mode is active for the current run."""
+    return bool(_context_mode.get("enabled"))
+
+
+def context_mode_output_limits(default_lines: int, default_bytes: int) -> tuple[int, int]:
+    """Return effective (max_lines, max_bytes), tightened when Context Mode is active."""
+    if not is_context_mode_enabled():
+        return default_lines, default_bytes
+    cm_lines = int(_context_mode.get("max_lines") or CONTEXT_MODE_MAX_LINES)
+    cm_bytes = int(_context_mode.get("max_bytes") or CONTEXT_MODE_MAX_BYTES)
+    return min(default_lines, cm_lines), min(default_bytes, cm_bytes)
+
+
+def _auto_recon_summary(text: str, *, max_lines: int, max_bytes: int) -> str | None:
+    """Return a structured/P1-P2 recon summary when the output is recon-shaped."""
+    summary = compress_recon_output(text, sample_limit=2)
+    if not summary.startswith("### [Smart Recon]"):
+        return None
+    if _byte_len(summary) >= _byte_len(text):
+        return None
+    return bound_text(summary, max_lines=max_lines, max_bytes=max(1024, max_bytes - 320))
 
 
 def _byte_len(text: str) -> int:
@@ -162,25 +216,53 @@ def bound_text(text: str, *, max_lines: int, max_bytes: int) -> str:
     return _join(head, tail, _TRUNCATION_NOTICE.format(lines=dropped_lines, bytes=dropped_bytes))
 
 
-async def bound_and_store(text: str, *, max_lines: int, max_bytes: int) -> str:
+async def bound_and_store(
+    text: str,
+    *,
+    max_lines: int,
+    max_bytes: int,
+    auto_compress: bool | None = None,
+) -> str:
     """Like :func:`bound_text`, but spill the full output into the sandbox and
     point the agent at its path. Degrades to a plain preview if the spill fails.
+    When unified Context Mode is active (or ``auto_compress=True``), recon-shaped
+    outputs are summarized automatically while the full raw output is kept on disk.
     """
+    use_compress = is_context_mode_enabled() if auto_compress is None else auto_compress
     parts = _head_tail(
         text,
         max_lines,
         max_bytes,
-        notice_templates=(_WORKSPACE_SPILL_NOTICE, _TRUNCATION_NOTICE),
+        notice_templates=(_WORKSPACE_SPILL_NOTICE, _CONTEXT_MODE_SPILL_NOTICE, _TRUNCATION_NOTICE),
     )
     if parts is None:
         logger.debug("tool_output retention=untrimmed")
         return text
     head, tail, dropped_lines, dropped_bytes = parts
+    total_lines = len(text.split("\n"))
+    total_bytes = _byte_len(text)
+    summary = (
+        _auto_recon_summary(text, max_lines=max_lines, max_bytes=max_bytes)
+        if use_compress
+        else None
+    )
 
     writer = _spill.get("writer")
     if writer is not None:
         path = await writer(uuid.uuid4().hex, text)
         if path is not None:
+            if summary is not None:
+                notice = _CONTEXT_MODE_SPILL_NOTICE.format(
+                    lines=total_lines, bytes=total_bytes, path=path
+                )
+                logger.info(
+                    "tool_output retention=sandbox_copy mode=auto_summary "
+                    "total_lines=%d total_bytes=%d path=%r",
+                    total_lines,
+                    total_bytes,
+                    path,
+                )
+                return f"{summary}\n\n{notice}"
             notice = _WORKSPACE_SPILL_NOTICE.format(
                 lines=dropped_lines, bytes=dropped_bytes, path=path
             )
@@ -191,6 +273,15 @@ async def bound_and_store(text: str, *, max_lines: int, max_bytes: int) -> str:
                 path,
             )
             return _join(head, tail, notice)
+
+    if summary is not None:
+        logger.warning(
+            "tool_output retention=auto_summary_only reason=%s total_lines=%d total_bytes=%d",
+            "write_failed" if writer is not None else "no_writer",
+            total_lines,
+            total_bytes,
+        )
+        return f"{summary}\n\n{_TRUNCATION_NOTICE.format(lines=total_lines, bytes=total_bytes)}"
 
     logger.warning(
         "tool_output retention=preview_only reason=%s omitted_lines=%d omitted_bytes=%d",

@@ -56,7 +56,7 @@ def test_scan_forwards_context_mode_without_host_mcp(monkeypatch: pytest.MonkeyP
 
     async def supervise(scan: object, *_args: object, **kwargs: object) -> dict[str, str]:
         captured["get_phase"] = kwargs["get_phase"]
-        assert captured["get_phase"]() == "Context Mode: menyiapkan"
+        assert captured["get_phase"]() == "Context Mode: aktif (auto-triage & spill)"
         await scan(lambda *_args: None)
         return {"status": "completed"}
 

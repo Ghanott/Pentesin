@@ -327,10 +327,14 @@ def build_scope_context(scan_config: dict[str, Any]) -> dict[str, Any]:
     noise_guidance = render_noise_profile_guidance(noise_profile)
     auth_credentials = _normalize_auth_credentials(scan_config.get("auth_credentials"))
 
+    context_mode = bool(
+        scan_config.get("context_mode") is True or scan_config.get("smart_recon") is True
+    )
     context: dict[str, Any] = {
         "scope_source": "user_scan_config",
         "authorized_targets": authorized,
-        "smart_recon": scan_config.get("smart_recon") is True,
+        "context_mode": context_mode,
+        "smart_recon": context_mode,
     }
     if noise_guidance:
         context["noise_profile"] = noise_profile

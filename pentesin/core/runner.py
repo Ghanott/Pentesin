@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import logging
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -52,6 +53,7 @@ from pentesin.telemetry.logging import set_scan_id, setup_scan_logging
 from pentesin.tools.finish.tool import finish_scan
 from pentesin.tools.output_store import (
     WORKSPACE_SPILL_DIR,
+    configure_context_mode,
     configure_spill_writer,
 )
 from pentesin.tools.web_search.tool import is_web_search_configured
@@ -392,6 +394,15 @@ async def run_pentesin_scan(
         return path
 
     configure_spill_writer(_spill_to_workspace)
+    context_mode_enabled = bool(
+        scan_config.get("context_mode") is True or scan_config.get("smart_recon") is True
+    )
+    configure_context_mode(enabled=context_mode_enabled)
+    context_mode_mcp_enabled = os.environ.get("PENTESIN_CONTEXT_MODE_MCP", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
 
     sessions_to_close: list[SQLiteSession] = []
     mcp_registry: McpRegistry | None = None
@@ -469,7 +480,7 @@ async def run_pentesin_scan(
                 ]
             else:
                 mcp_requests = list(mcp_connection_requests)
-            if scan_config.get("context_mode") is True:
+            if context_mode_enabled and context_mode_mcp_enabled:
                 from pentesin.tools.mcp.context_mode import context_mode_request
 
                 try:
@@ -702,6 +713,7 @@ async def run_pentesin_scan(
         raise
     finally:
         configure_spill_writer(None)
+        configure_context_mode(enabled=False)
         # Settle descendants before closing sessions: on a clean finish a child
         # can still be mid-turn, and closing its session underneath it crashes it.
         if root_id is not None:

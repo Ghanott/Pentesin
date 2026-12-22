@@ -207,14 +207,22 @@ Examples:
     )
 
     parser.add_argument(
+        "--context-mode",
+        dest="context_mode",
+        action="store_true",
+        default=False,
+        help=(
+            "Enable Context Mode: automatic output compression, spill-to-disk for oversized "
+            "outputs, and smart recon URL/scanner triage. Summaries can omit details."
+        ),
+    )
+
+    parser.add_argument(
         "--smart-recon",
         dest="smart_recon",
         action="store_true",
         default=False,
-        help=(
-            "Enable smart recon: deduplicate parameterized URLs and summarize crawler/fuzzer "
-            "outputs to conserve agent context. Summaries can omit details."
-        ),
+        help="Legacy alias for --context-mode.",
     )
 
     parser.add_argument(

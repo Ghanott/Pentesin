@@ -601,14 +601,15 @@ async def _execute_job(base: str, token: str, job: dict[str, Any]) -> None:
     scan_id = f"web-{job['id']}"
     raw_mode = job.get("mode") or "standard"
     scan_mode = "standard" if raw_mode == "quick" else raw_mode
+    context_mode = bool(job.get("context_mode") is True or job.get("smart_recon") is True)
     scan_config = {
         "scan_id": scan_id,
         "run_name": scan_id,
         "targets": [{"original": job["target"], "type": target_type, "details": details}],
         "user_instructions": _build_job_instruction(job),
         "scan_mode": scan_mode,
-        "context_mode": job.get("context_mode") is True,
-        "smart_recon": job.get("smart_recon") is True,
+        "context_mode": context_mode,
+        "smart_recon": context_mode,
         "noise_profile": str(job.get("noise_profile") or "off"),
         "auth_credentials": job.get("auth_credentials")
         if isinstance(job.get("auth_credentials"), list)
@@ -625,7 +626,7 @@ async def _execute_job(base: str, token: str, job: dict[str, Any]) -> None:
     report.save_run_data()
     set_global_report_state(report)
     coordinator = AgentCoordinator()
-    phase = "Context Mode: menyiapkan" if scan_config["context_mode"] else None
+    phase = "Context Mode: aktif (auto-triage & spill)" if scan_config["context_mode"] else None
 
     def record_phase(message: str) -> None:
         nonlocal phase

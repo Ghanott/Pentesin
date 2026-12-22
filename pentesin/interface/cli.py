@@ -86,6 +86,13 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
 
     scan_mode = getattr(args, "scan_mode", "deep")
 
+    context_mode = bool(
+        getattr(args, "context_mode", False)
+        or getattr(args, "smart_recon", False)
+        or os.environ.get("PENTESIN_CONTEXT_MODE") in ("1", "true", "yes")
+        or os.environ.get("PENTESIN_SMART_RECON") in ("1", "true", "yes")
+    )
+
     scan_config: dict[str, Any] = {
         "scan_id": args.run_name,
         "targets": args.targets_info,
@@ -93,10 +100,8 @@ async def run_cli(args: Any) -> None:  # noqa: PLR0915
         "run_name": args.run_name,
         "diff_scope": getattr(args, "diff_scope", {"active": False}),
         "scan_mode": scan_mode,
-        "smart_recon": bool(
-            getattr(args, "smart_recon", False)
-            or os.environ.get("PENTESIN_SMART_RECON") in ("1", "true", "yes")
-        ),
+        "context_mode": context_mode,
+        "smart_recon": context_mode,
         "noise_profile": (
             getattr(args, "noise_profile", None)
             or os.environ.get("PENTESIN_NOISE_PROFILE")

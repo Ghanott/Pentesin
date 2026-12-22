@@ -12,6 +12,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from agents import RunContextWrapper, function_tool
+from agents.sandbox.errors import WorkspaceReadNotFoundError
 
 from pentesin.recon.compressor import compress_recon_output
 from pentesin.tools.nullish import clean_optional
@@ -112,7 +113,7 @@ async def _read_sandbox_file(session: Any, path_str: str) -> str | None:
         return None
     try:
         handle = await session.read(Path(path_str))
-    except (FileNotFoundError, OSError):
+    except (FileNotFoundError, OSError, WorkspaceReadNotFoundError):
         return None
     try:
         data = handle.read()

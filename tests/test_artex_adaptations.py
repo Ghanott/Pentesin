@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 from agents import RunConfig, RunContextWrapper, Runner
+from agents.sandbox.errors import WorkspaceReadNotFoundError
 from agents.tool_context import ToolContext
 
 from pentesin.agents import factory
@@ -416,7 +418,7 @@ async def test_harvest_api_surface_enforces_scope_and_stages_scripts() -> None:
             for key, payload in data.items():
                 if p.endswith(key):
                     return SimpleNamespace(read=lambda b=payload: b, close=lambda: None)
-            raise FileNotFoundError(p)
+            raise WorkspaceReadNotFoundError(path=Path(p))
 
     ctx = RunContextWrapper(
         {"scan_targets": ["https://authorized.example.com"], "sandbox_session": _FakeSession()}

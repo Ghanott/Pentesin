@@ -15,11 +15,12 @@ AUTHORIZED TARGETS:
 {% endfor %}
 {% endif %}
 
-{% if system_prompt_context and system_prompt_context.smart_recon %}
-SMART RECON (active this run):
-- Smart Recon is enabled for this scan.
-- When running crawlers, fuzzers, or discovering endpoint lists (e.g. Katana, ffuf, httpx, nuclei, nmap, arjun), use triage_recon_data to cluster duplicate parameterized patterns, parse structured scanner outputs safely, filter non-exploitable binary media, and prioritize P1 attack vectors (parameters, auth, uploads, APIs).
-- The summary can omit records and groups similar URLs. Do not use it as proof of coverage.
+{% if system_prompt_context and (system_prompt_context.context_mode or system_prompt_context.smart_recon) %}
+CONTEXT MODE (active this run):
+- Context Mode is enabled for this scan (combines automatic output compression and smart recon triage).
+- Oversized tool and `exec_command` outputs are automatically summarized (structured scanner summaries and P1/P2 URL prioritization) while the full raw output is saved to `/workspace/.tool-output/<id>.txt`.
+- Use `harvest_api_surface` for SPA/MPA route and JS chunk mapping, and `triage_recon_data` to compress saved scanner/crawler files manually.
+- Summaries can omit records and group similar URLs. Do not use them as proof of coverage — read the raw spill file with `sed -n`, `grep`, or `cat` when verifying details.
 {% endif %}
 
 {% if system_prompt_context and system_prompt_context.noise_guidance %}

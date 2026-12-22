@@ -49,7 +49,13 @@ from pentesin.tools.notes.tools import (
     update_note,
 )
 from pentesin.tools.nullish import is_nullish
-from pentesin.tools.output_store import bound_and_store, bound_text, wrap_untrusted_output
+from pentesin.tools.output_store import (
+    bound_and_store,
+    bound_text,
+    context_mode_output_limits,
+    is_context_mode_enabled,
+    wrap_untrusted_output,
+)
 from pentesin.tools.proxy.tools import (
     list_requests,
     list_sitemap,
@@ -146,7 +152,7 @@ def _extract_custom_input(tool: CustomTool, raw_input: str | dict[str, Any]) -> 
 
 def _tool_output_limits() -> tuple[int, int]:
     context = load_settings().context
-    return context.tool_output_max_lines, context.tool_output_max_bytes
+    return context_mode_output_limits(context.tool_output_max_lines, context.tool_output_max_bytes)
 
 
 _UNTRUSTED_OUTPUT_TOOLS: frozenset[str] = frozenset(
@@ -511,6 +517,49 @@ def _annotate_running_non_tty(parsed: dict[str, Any], result: Any) -> Any:
     return f"{result[: header.end()]}{notice}\n{result[header.end() :]}"
 
 
+_ROOT_DELEGATION_NUDGE_AT = (8, 20)
+
+
+async def _bound_exec_output(result: Any) -> Any:
+    """Bound/auto-summarize ``exec_command`` output body when Context Mode is active."""
+    if not isinstance(result, str) or not is_context_mode_enabled():
+        return result
+    max_lines, max_bytes = _tool_output_limits()
+    header = _OUTPUT_HEADER_RE.search(result)
+    if header is None:
+        return await bound_and_store(result, max_lines=max_lines, max_bytes=max_bytes)
+    body = result[header.end() :]
+    bounded_body = await bound_and_store(body, max_lines=max_lines, max_bytes=max_bytes)
+    if bounded_body == body:
+        return result
+    return f"{result[: header.end()]}{bounded_body}"
+
+
+def _maybe_append_root_delegation_nudge(ctx: Any, result: Any) -> Any:
+    """Append a soft one-line hint when Root runs many exec calls with no subagents."""
+    if not isinstance(result, str):
+        return result
+    inner = getattr(ctx, "context", None)
+    if not isinstance(inner, dict):
+        return result
+    if not inner.get("agent_id") or inner.get("parent_id") is not None:
+        return result
+    coordinator = inner.get("coordinator")
+    parent_of = getattr(coordinator, "parent_of", None)
+    if isinstance(parent_of, dict) and any(parent is not None for parent in parent_of.values()):
+        return result
+    count = int(inner.get("_root_exec_count") or 0) + 1
+    inner["_root_exec_count"] = count
+    if count not in _ROOT_DELEGATION_NUDGE_AT:
+        return result
+    nudge = (
+        f"[Orchestration Note: Root Agent has run {count} exec_command calls without spawning "
+        "any subagent. Delegate recon, scanning, and validation to focused subagents via "
+        "create_agent to keep context lean and run work in parallel.]"
+    )
+    return f"{result.rstrip()}\n\n{nudge}"
+
+
 def _wrap_exec_command(tool: FunctionTool) -> FunctionTool:
     invoke_tool = tool.on_invoke_tool
     tool.description = f"{tool.description.rstrip()} {_EXEC_COMMAND_DESCRIPTION_NOTE}"
@@ -538,8 +587,9 @@ def _wrap_exec_command(tool: FunctionTool) -> FunctionTool:
                 f"Got: {rel!r}."
             )
         if isinstance(parsed, dict):
-            return _annotate_running_non_tty(parsed, result)
-        return result
+            result = _annotate_running_non_tty(parsed, result)
+        result = await _bound_exec_output(result)
+        return _maybe_append_root_delegation_nudge(ctx, result)
 
     tool.on_invoke_tool = invoke
     return tool

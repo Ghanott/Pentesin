@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import re
 
+from types import SimpleNamespace
+
 import pytest
 
+from pentesin.agents.factory import _bound_exec_output, _maybe_append_root_delegation_nudge
 from pentesin.tools.output_store import (
     WORKSPACE_SPILL_DIR,
     bound_and_store,
     bound_text,
+    configure_context_mode,
     configure_spill_writer,
+    context_mode_output_limits,
 )
 
 
 @pytest.fixture(autouse=True)
 def _clear_spill_writer() -> None:
     configure_spill_writer(None)
+    configure_context_mode(enabled=False)
 
 
 def test_small_output_passes_through_unchanged() -> None:
@@ -163,3 +169,68 @@ async def test_workspace_preview_honours_byte_budget() -> None:
 
     assert WORKSPACE_SPILL_DIR in bounded
     assert len(bounded.encode("utf-8")) <= 2_000
+
+
+async def test_context_mode_tightens_limits_and_auto_summarizes_recon_with_raw_spill() -> None:
+    spilled: dict[str, str] = {}
+
+    async def writer(output_id: str, full_text: str) -> str | None:
+        path = f"{WORKSPACE_SPILL_DIR}/{output_id}.txt"
+        spilled[path] = full_text
+        return path
+
+    configure_spill_writer(writer)
+    configure_context_mode(enabled=True, max_lines=20, max_bytes=4_000)
+
+    assert context_mode_output_limits(2_000, 50_000) == (20, 4_000)
+    raw = "\n".join(
+        [f"https://example.test/api/users?id={i}" for i in range(60)]
+        + [f"https://example.test/static/img_{i}.png" for i in range(20)]
+    )
+    bounded = await bound_and_store(raw, max_lines=20, max_bytes=4_000)
+
+    assert "### [Smart Recon] Attack Surface Summary" in bounded
+    assert "Context Mode auto-summarized" in bounded
+    assert len(spilled) == 1
+    assert next(iter(spilled.values())) == raw
+    assert next(iter(spilled.keys())) in bounded
+
+
+async def test_context_mode_bounds_exec_output_preserving_header() -> None:
+    async def writer(output_id: str, _text: str) -> str | None:
+        return f"{WORKSPACE_SPILL_DIR}/{output_id}.txt"
+
+    configure_spill_writer(writer)
+    configure_context_mode(enabled=True, max_lines=15, max_bytes=2_000)
+
+    urls = "\n".join(f"https://example.test/api/v1/items?id={i}" for i in range(80))
+    exec_result = f"Chunk ID: abc123\nWall time: 0.4s\nProcess exited with code 0\nOutput:\n{urls}"
+    bounded = await _bound_exec_output(exec_result)
+
+    assert bounded.startswith("Chunk ID: abc123\nWall time: 0.4s\nProcess exited with code 0\nOutput:\n")
+    assert "### [Smart Recon] Attack Surface Summary" in bounded
+    assert WORKSPACE_SPILL_DIR in bounded
+
+
+def test_root_delegation_nudge_triggers_only_without_children() -> None:
+    root_ctx = SimpleNamespace(
+        context={
+            "agent_id": "root1",
+            "parent_id": None,
+            "coordinator": SimpleNamespace(parent_of={"root1": None}),
+        }
+    )
+    outputs = [_maybe_append_root_delegation_nudge(root_ctx, "ok") for _ in range(9)]
+    assert all("Orchestration Note" not in out for out in outputs[:7])
+    assert "Orchestration Note" in outputs[7]
+    assert "Orchestration Note" not in outputs[8]
+
+    with_child = SimpleNamespace(
+        context={
+            "agent_id": "root1",
+            "parent_id": None,
+            "coordinator": SimpleNamespace(parent_of={"root1": None, "child1": "root1"}),
+        }
+    )
+    child_outputs = [_maybe_append_root_delegation_nudge(with_child, "ok") for _ in range(10)]
+    assert all("Orchestration Note" not in out for out in child_outputs)

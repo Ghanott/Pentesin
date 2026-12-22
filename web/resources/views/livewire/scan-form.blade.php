@@ -80,22 +80,11 @@
             <div class="option-group">
                 <div class="option-row">
                     <div class="option-row-text">
-                        <label for="context-mode">Context Mode <span class="tag">Eksperimental</span></label>
-                        <p>Pemrosesan output melalui MCP di sandbox scan. Berlaku hanya untuk operasi yang memakai Context Mode.</p>
+                        <label for="context-mode">Context Mode</label>
+                        <p>Ringkas output scanner/crawler besar otomatis, kelompokkan pola URL P1/P2, dan simpan output mentah ke sandbox (<code>/workspace/.tool-output/</code>). Ringkasan bukan bukti coverage.</p>
                     </div>
                     <label class="switch" for="context-mode" aria-label="Aktifkan Context Mode">
                         <input id="context-mode" type="checkbox" name="context_mode" value="1" @checked(old('context_mode'))>
-                        <span class="switch-track"></span>
-                    </label>
-                </div>
-
-                <div class="option-row">
-                    <div class="option-row-text">
-                        <label for="smart-recon">Smart Recon <span class="tag">Eksperimental</span></label>
-                        <p>Kelompokkan pola URL dan ringkas output scanner. Ringkasan bisa melewatkan detail dan bukan bukti coverage.</p>
-                    </div>
-                    <label class="switch" for="smart-recon" aria-label="Aktifkan Smart Recon">
-                        <input id="smart-recon" type="checkbox" name="smart_recon" value="1" @checked(old('smart_recon'))>
                         <span class="switch-track"></span>
                     </label>
                 </div>
