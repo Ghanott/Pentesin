@@ -352,7 +352,8 @@ class DashboardController extends Controller
                 $outcomes[$key]++;
             }
         }
-        $outcomes['safe_total'] = $outcomes['no_issue_found'] + $outcomes['ruled_out'] + $outcomes['not_applicable'];
+        // Exclude N/A from safe_total so KPI counts match the verification distribution bar.
+        $outcomes['safe_total'] = $outcomes['no_issue_found'] + $outcomes['ruled_out'];
         $outcomes['total_tested'] = count($entries);
 
         $machineObserved = is_array($coverage['machine_observed'] ?? null) ? $coverage['machine_observed'] : [];
