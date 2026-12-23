@@ -12,6 +12,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 from agents import (
     set_default_openai_api,
@@ -22,7 +23,9 @@ from agents.model_settings import ModelSettings
 from agents.models.fake_id import FAKE_RESPONSES_ID
 from agents.models.interface import Model, ModelProvider
 from agents.models.multi_provider import MultiProvider
+from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
 from agents.models.openai_responses import OpenAIResponsesModel
+from agents.models.reasoning_content_replay import default_should_replay_reasoning_content
 from agents.retry import (
     ModelRetryBackoffSettings,
     ModelRetrySettings,
@@ -54,6 +57,7 @@ if TYPE_CHECKING:
     from agents.handoffs import Handoff
     from agents.items import ModelResponse, TResponseInputItem, TResponseStreamEvent
     from agents.models.interface import ModelTracing
+    from agents.models.reasoning_content_replay import ReasoningContentReplayContext
     from agents.retry import ModelRetryAdvice, ModelRetryAdviceRequest
     from agents.tool import Tool
     from agents.usage import Usage
@@ -538,6 +542,29 @@ def _response_usage(usage: Usage | None) -> ResponseUsage | None:
     )
 
 
+def _replays_reasoning(context: ReasoningContentReplayContext) -> bool:
+    """Replay earlier reasoning on OpenRouter and custom OpenAI-compatible gateways.
+
+    The SDK replays ``reasoning_content`` for DeepSeek names only, which causes
+    HTTP 400 errors when a custom gateway serves a reasoning model under an alias
+    (e.g. ``openai/hunter``) or via OpenRouter. Replay only reasoning produced
+    by the same model (or items predating origin tracking).
+    """
+    model = context.model.lower()
+    origin = (context.reasoning.origin_model or "").lower()
+    same_origin = (
+        origin in ("", model)
+        or (bool(origin) and (origin.endswith(f"/{model}") or model.endswith(f"/{origin}")))
+    )
+    if model.startswith("openrouter/"):
+        return origin in ("", model)
+    if context.base_url:
+        host = (urlsplit(context.base_url).hostname or "").lower()
+        if host and host != "api.openai.com" and not host.endswith(".openai.azure.com"):
+            return same_origin
+    return default_should_replay_reasoning_content(context)
+
+
 class _CredentialedLitellmProvider(ModelProvider):
     """LiteLLM route bound to one endpoint's credentials.
 
@@ -557,6 +584,7 @@ class _CredentialedLitellmProvider(ModelProvider):
             model=model_name or get_default_model(),
             api_key=self._api_key,
             base_url=self._base_url,
+            should_replay_reasoning_content=_replays_reasoning,
         )
 
 
@@ -634,6 +662,8 @@ class PentesinProvider(MultiProvider):
         else:
             model = super().get_model(model_name)
             resolved_name = model_name or llm.model or "unknown"
+            if isinstance(model, OpenAIChatCompletionsModel) or _routes_via_litellm(model):
+                model.should_replay_reasoning_content = _replays_reasoning  # type: ignore[attr-defined]
             if _routes_via_litellm(model):
                 # LiteLLM's callbacks log every reply; only a cancelled attempt
                 # (stream idle timeout, abandoned turn) escapes them.

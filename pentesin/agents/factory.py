@@ -169,11 +169,31 @@ _UNTRUSTED_OUTPUT_TOOLS: frozenset[str] = frozenset(
 
 _AUTO_SUMMARY_TOOLS: frozenset[str] = frozenset({"web_search", "web_get_contents"})
 
+# Keep internal agent state out of the tighter 16 KB Context Mode cap so
+# route notes and coverage JSON are not clipped mid-record.
+_STATE_TOOLS: frozenset[str] = frozenset(
+    {
+        "create_note",
+        "list_notes",
+        "get_note",
+        "update_note",
+        "delete_note",
+        "search_notes",
+        "record_coverage",
+        "update_coverage",
+        "list_coverage",
+    }
+)
+
 
 async def _bound_result(result: Any, *, tool_name: str | None = None) -> Any:
     if not isinstance(result, str):
         return result
-    max_lines, max_bytes = _tool_output_limits()
+    if tool_name in _STATE_TOOLS:
+        context = load_settings().context
+        max_lines, max_bytes = context.tool_output_max_lines, context.tool_output_max_bytes
+    else:
+        max_lines, max_bytes = _tool_output_limits()
     auto_compress = is_context_mode_enabled() and tool_name in _AUTO_SUMMARY_TOOLS
     bounded = await bound_and_store(
         result,
@@ -530,15 +550,19 @@ _ROOT_DELEGATION_NUDGE_AT = (8, 20)
 
 
 async def _bound_exec_output(result: Any) -> Any:
-    """Bound/auto-summarize ``exec_command`` output body when Context Mode is active."""
+    """Bound/spill ``exec_command`` output body without auto-summarizing."""
     if not isinstance(result, str) or not is_context_mode_enabled():
         return result
     max_lines, max_bytes = _tool_output_limits()
     header = _OUTPUT_HEADER_RE.search(result)
     if header is None:
-        return await bound_and_store(result, max_lines=max_lines, max_bytes=max_bytes)
+        return await bound_and_store(
+            result, max_lines=max_lines, max_bytes=max_bytes, auto_compress=False
+        )
     body = result[header.end() :]
-    bounded_body = await bound_and_store(body, max_lines=max_lines, max_bytes=max_bytes)
+    bounded_body = await bound_and_store(
+        body, max_lines=max_lines, max_bytes=max_bytes, auto_compress=False
+    )
     if bounded_body == body:
         return result
     return f"{result[: header.end()]}{bounded_body}"

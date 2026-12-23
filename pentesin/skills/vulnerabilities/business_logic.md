@@ -172,6 +172,7 @@ Business logic flaws exploit intended functionality to violate domain invariants
 8. Use minimal, auditable PoCs that demonstrate durable state change and exact loss
 9. Chain with authorization tests (IDOR/Function-level access) to magnify impact
 10. When in doubt, map the state machine; gaps appear where transitions lack server-side guards
+11. Record IDs/emails of accounts or objects you create during testing (never passwords or tokens) via `create_note(category="recon_clues", tags=["test_objects"])` before mutating or deleting them so pre-existing target data stays untouched
 
 ## Summary
 

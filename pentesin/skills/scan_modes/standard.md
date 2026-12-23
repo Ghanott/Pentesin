@@ -33,7 +33,7 @@ Spawn focused subagents per surface and vulnerability class.
 
 - **Access Control & Authz**: IDOR/BOLA (`idor`), broken function-level authorization (`broken_function_level_authorization`), mass assignment (`mass_assignment`)
 - **Authentication & Session**: login bypass, JWT tampering (`authentication_jwt`), OAuth redirect/state flaws (`oauth`), password reset flaws
-- **Injection**: SQLi (`sql_injection`), XSS (`xss`), SSTI (`ssti`), command injection/RCE (`rce`), XXE (`xxe`), NoSQLi (`nosql_injection`)
+- **Injection**: SQLi (`sql_injection`), XSS (`xss`), SSTI (`ssti`), command injection/RCE (`rce`), XXE (`xxe`), NoSQLi (`nosql_injection`), search/filter DSLs (`query_language_injection`)
 - **Server-Side & Parser**: SSRF (`ssrf`), path traversal/LFI (`path_traversal_lfi_rfi`), open redirect (`open_redirect`), duplicate parameter override (`http_parameter_pollution`)
 - **Misconfiguration & Hardening**: OWASP A02/API8 baseline (`security_misconfiguration`) — headers, CSP/HSTS, CORS, cookie flags, TLS, HTTP methods, debug/backup files, DNS/email hygiene, and targeted `nuclei` exposure/config checks
 - **Business Logic**: workflow step skipping, negative/boundary values, replay, and race conditions (`business_logic`, `race_conditions`)

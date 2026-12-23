@@ -201,8 +201,12 @@ async def test_context_mode_tightens_limits_and_auto_summarizes_recon_with_raw_s
 
 
 async def test_context_mode_bounds_exec_output_preserving_header() -> None:
-    async def writer(output_id: str, _text: str) -> str | None:
-        return f"{WORKSPACE_SPILL_DIR}/{output_id}.txt"
+    spilled: dict[str, str] = {}
+
+    async def writer(output_id: str, full_text: str) -> str | None:
+        path = f"{WORKSPACE_SPILL_DIR}/{output_id}.txt"
+        spilled[path] = full_text
+        return path
 
     configure_spill_writer(writer)
     configure_context_mode(enabled=True, max_lines=15, max_bytes=2_000)
@@ -212,8 +216,11 @@ async def test_context_mode_bounds_exec_output_preserving_header() -> None:
     bounded = await _bound_exec_output(exec_result)
 
     assert bounded.startswith("Chunk ID: abc123\nWall time: 0.4s\nProcess exited with code 0\nOutput:\n")
-    assert "### [Smart Recon] Attack Surface Summary" in bounded
+    assert "### [Smart Recon]" not in bounded
+    assert "truncated" in bounded
     assert WORKSPACE_SPILL_DIR in bounded
+    assert len(spilled) == 1
+    assert next(iter(spilled.values())) == urls
 
 
 def test_root_delegation_nudge_triggers_only_without_children() -> None:
@@ -254,9 +261,11 @@ async def test_context_mode_skips_auto_summary_for_state_tools() -> None:
     urls = " ".join(f"https://example.test/api/u?id={i}" for i in range(60))
     payload = '{"note": "' + urls + '"}'
     note_result = await _bound_result(payload, tool_name="search_notes")
-    assert "### [Smart Recon]" not in note_result
-    assert WORKSPACE_SPILL_DIR in note_result
-    assert note_result.startswith('{"note": "')
+    assert note_result == payload
+
+    large_cov = '{"entries": "' + ("x" * 20_000) + '"}'
+    cov_result = await _bound_result(large_cov, tool_name="list_coverage")
+    assert cov_result == large_cov
 
     web_result = await _bound_result(payload, tool_name="web_get_contents")
     assert "### [Smart Recon]" in web_result

@@ -25,7 +25,7 @@ Build a complete model of workflows and invariants before leaving recon:
 
 Decompose the target by component and vulnerability class, scaling subagents across discovered surfaces.
 
-- **Injection & Execution**: SQLi (`sql_injection`), NoSQLi (`nosql_injection`), XSS (`xss`), SSTI (`ssti`), RCE/command injection (`rce`), XXE (`xxe`), argument injection (`argument_injection`), insecure deserialization (`insecure_deserialization`)
+- **Injection & Execution**: SQLi (`sql_injection`), NoSQLi (`nosql_injection`), search/filter DSLs (`query_language_injection`), XSS (`xss`), SSTI (`ssti`), RCE/command injection (`rce`), XXE (`xxe`), argument injection (`argument_injection`), insecure deserialization (`insecure_deserialization`)
 - **Authentication & Protocols**: JWT manipulation (`authentication_jwt`), OAuth/OIDC flow abuse (`oauth`), GraphQL introspection/batching/aliases (`graphql`), session fixation/reset poisoning, weak credentials (`weak_password_detection`)
 - **Authorization & Isolation**: horizontal/vertical IDOR (`idor`), BFLA (`broken_function_level_authorization`), mass assignment (`mass_assignment`), HTTP method & content-type tampering
 - **Parser, Framing & Edge Differentials**:

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import litellm
 import pytest
 from agents.extensions.models.litellm_model import LitellmModel
 from agents.model_settings import ModelSettings
 from agents.models import _openai_shared
+from agents.models.chatcmpl_converter import Converter
 from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
 from agents.models.openai_responses import OpenAIResponsesModel
 
@@ -211,3 +214,50 @@ def test_image_support_follows_the_catalog(monkeypatch: pytest.MonkeyPatch) -> N
     assert model_supports_images("acme-text") is False
     assert model_supports_images("litellm/openai/acme-vision") is True
     assert model_supports_images("acme-unknown-model") is True
+
+
+@pytest.mark.parametrize(
+    ("model_name", "base_url", "origin", "replayed"),
+    [
+        ("openrouter/z-ai/glm-5.4", None, "openrouter/z-ai/glm-5.4", True),
+        ("openrouter/z-ai/glm-5.4", None, "openrouter/moonshotai/kimi-k2", False),
+        ("hunter", "http://202.10.44.199:20128/v1", "hunter", True),
+        ("hunter", "http://202.10.44.199:20128/v1", "openai/hunter", True),
+        ("hunter", "http://202.10.44.199:20128/v1", "other-model", False),
+        ("gpt-4o", "https://api.openai.com/v1", "gpt-4o", False),
+        ("ollama/llama3", None, "ollama/llama3", False),
+    ],
+)
+def test_reasoning_content_replay_on_openrouter_and_custom_gateways(
+    monkeypatch: pytest.MonkeyPatch,
+    model_name: str,
+    base_url: str | None,
+    origin: str,
+    replayed: bool,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("PENTESIN_API_TYPE", "chat_completions")
+    provider = PentesinProvider(api_key="test-key", base_url=base_url)
+    model = provider.get_model(model_name)
+    while isinstance(model, _NonStreamingModel | _TurnGuardModel | RequestLoggingModel):
+        model = model._inner
+    assert isinstance(model, OpenAIChatCompletionsModel | LitellmModel)
+    items: list[Any] = [
+        {"role": "user", "content": "hi"},
+        {
+            "type": "reasoning",
+            "id": "rs_1",
+            "summary": [{"type": "summary_text", "text": "thinking"}],
+            "provider_data": {"model": origin},
+        },
+        {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "c1", "output": "ok"},
+    ]
+    messages = Converter.items_to_messages(
+        items,
+        model=model_name,
+        base_url=base_url,
+        should_replay_reasoning_content=model.should_replay_reasoning_content,
+    )
+    assistant = next(message for message in messages if message["role"] == "assistant")
+    assert assistant.get("reasoning_content") == ("thinking" if replayed else None)
