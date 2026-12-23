@@ -5,6 +5,34 @@
     $dateStr = $scan->created_at ? $scan->created_at->format('d F Y') : now()->format('d F Y');
     $timeStr = $scan->created_at ? $scan->created_at->format('H:i T') : now()->format('H:i T');
 
+    // Escape first, then format inline markdown (**bold** and `code`) safely.
+    $renderInline = function (string $raw): string {
+        $escaped = e($raw);
+        $escaped = (string) preg_replace('/\*\*`([^`\r\n]+)`\*\*/', '<strong><code>$1</code></strong>', $escaped);
+        $escaped = (string) preg_replace('/\*\*([^*\r\n]+)\*\*/', '<strong>$1</strong>', $escaped);
+        $escaped = (string) preg_replace('/`([^`\r\n]+)`/', '<code>$1</code>', $escaped);
+
+        return $escaped;
+    };
+
+    // Render fenced code blocks separately from prose paragraphs to prevent raw ``` markers.
+    $renderProse = function (string $raw) use ($renderInline): string {
+        $parts = preg_split('/```[^\r\n]*\r?\n(.*?)```/s', $raw, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if (! is_array($parts)) {
+            return nl2br($renderInline($raw), false);
+        }
+        $html = '';
+        foreach ($parts as $i => $chunk) {
+            if ($i % 2 === 1) {
+                $html .= '<pre class="code-block"><code>'.e(rtrim($chunk, "\r\n")).'</code></pre>';
+            } elseif (trim($chunk) !== '') {
+                $html .= '<div class="md-chunk">'.nl2br($renderInline(trim($chunk, "\r\n")), false).'</div>';
+            }
+        }
+
+        return $html;
+    };
+
     $counts = [
         'critical' => 0,
         'high' => 0,
@@ -1164,7 +1192,43 @@
             color: #64748b;
         }
 
-        @media (max-width: 780px) {
+        .field-narrative code,
+        .remediation-prose code,
+        .report-table td code {
+            font-family: var(--font-mono);
+            font-size: 0.88em;
+            background: var(--c-surface-alt);
+            border: 1px solid var(--c-border);
+            border-radius: 4px;
+            padding: 0 4px;
+            color: var(--c-ink);
+            overflow-wrap: anywhere;
+        }
+        .field-narrative strong,
+        .remediation-prose strong {
+            color: var(--c-ink);
+            font-weight: 600;
+        }
+        .field-narrative .md-chunk,
+        .remediation-prose .md-chunk {
+            white-space: normal;
+            text-align: left;
+        }
+        .field-narrative .md-chunk + .md-chunk,
+        .field-narrative .md-chunk + .code-block,
+        .field-narrative .code-block + .md-chunk,
+        .remediation-prose .md-chunk + .md-chunk,
+        .remediation-prose .md-chunk + .code-block,
+        .remediation-prose .code-block + .md-chunk {
+            margin-top: 10px;
+        }
+        .remediation-prose {
+            font-size: 12.5px;
+            line-height: 1.6;
+            color: var(--c-rem-ink);
+        }
+
+        @media screen and (max-width: 780px) {
             .report-toolbar {
                 padding: 12px 16px;
             }
@@ -1209,11 +1273,11 @@
             body {
                 background: #ffffff !important;
                 color: #0f172a !important;
-                font-size: 11.5pt;
-                line-height: 1.55;
+                font-size: 9.5pt;
+                line-height: 1.48;
             }
 
-            .report-toolbar, .ai-loading-modal {
+            .report-toolbar, .ai-loading-modal, .no-print {
                 display: none !important;
             }
 
@@ -1232,7 +1296,7 @@
             .cover-page {
                 page-break-after: always;
                 break-after: page;
-                min-height: 90vh;
+                min-height: 92vh;
                 display: flex;
                 flex-direction: column;
                 justify-content: center;
@@ -1241,15 +1305,55 @@
                 padding-bottom: 0;
             }
 
+            .meta-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            }
+
+            .severity-cards-grid {
+                grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+                gap: 8pt !important;
+            }
+
             .report-section {
                 page-break-inside: auto;
                 break-inside: auto;
+                margin-bottom: 18pt;
             }
 
-            .finding-detail-card, .cvss-matrix-table {
+            .section-header-box,
+            .field-subheading,
+            .finding-detail-header {
+                page-break-after: avoid;
+                break-after: avoid;
+            }
+
+            .report-table thead {
+                display: table-header-group;
+            }
+
+            .report-table tr,
+            .cvss-matrix-table tr,
+            .finding-detail-header,
+            .finding-meta-table,
+            .remediation-box,
+            .posture-banner,
+            .disclaimer-card {
                 page-break-inside: avoid;
                 break-inside: avoid;
-                margin-bottom: 24pt;
+            }
+
+            .finding-detail-card {
+                page-break-inside: auto;
+                break-inside: auto;
+                margin-bottom: 18pt;
+                border: 1pt solid #cbd5e1;
+                box-shadow: none;
+            }
+
+            .cvss-matrix-table {
+                page-break-inside: avoid;
+                break-inside: avoid;
+                margin-bottom: 16pt;
                 border: 1pt solid #cbd5e1;
                 box-shadow: none;
             }
@@ -1258,8 +1362,19 @@
                 background: #f8fafc !important;
                 color: #0f172a !important;
                 border: 1pt solid #cbd5e1 !important;
+                font-size: 8pt !important;
+                line-height: 1.4 !important;
                 page-break-inside: avoid;
                 break-inside: avoid;
+            }
+
+            .field-narrative code,
+            .remediation-prose code,
+            .report-table td code {
+                background: #f1f5f9 !important;
+                color: #0f172a !important;
+                border-color: #cbd5e1 !important;
+                font-size: 8.2pt !important;
             }
 
             .confidential-stamp {
@@ -1282,7 +1397,7 @@
 
             @page {
                 size: A4 portrait;
-                margin: 18mm 14mm 18mm 14mm;
+                margin: 14mm 12mm;
             }
         }
     </style>
@@ -1306,7 +1421,7 @@
             <button type="button" id="report-theme-toggle" class="btn-toolbar btn-toolbar-theme" aria-label="Ganti tema gelap atau terang">
                 <svg class="theme-icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
                 <svg class="theme-icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-                <span data-report-theme-label>Tema</span>
+                <span data-report-theme-label data-label-dark="{{ $isEn ? 'Dark' : 'Gelap' }}" data-label-light="{{ $isEn ? 'Light' : 'Terang' }}">{{ $isEn ? 'Dark' : 'Gelap' }}</span>
             </button>
             <button id="btn-synthesize" type="button" class="btn-toolbar btn-toolbar-ai" title="{{ $isEn ? 'Synthesize professional report narratives in ID & EN with AI' : 'Parafrase narasi laporan profesional dalam ID & EN menggunakan AI' }}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
@@ -1577,7 +1692,7 @@
                                 <tr>
                                     <td class="mono" style="font-weight: 600; font-size: 11px;">{{ $f['id'] ?? 'vuln-'.sprintf('%04d', $loop->iteration) }}</td>
                                     <td>
-                                        <strong style="color: var(--c-ink); font-size: 13px;">{{ $tableTitle }}</strong>
+                                        <strong style="color: var(--c-ink); font-size: 13px;">{!! $renderInline((string) $tableTitle) !!}</strong>
                                         <div style="font-size: 11px; color: var(--c-subtle); margin-top: 2px;">{{ $f['target'] ?? $f['endpoint'] ?? '' }}</div>
                                     </td>
                                     <td>
@@ -1622,7 +1737,7 @@
                         <div class="finding-detail-header">
                             <div class="finding-title-group">
                                 <span class="finding-ref-id">{{ $vulnId }}</span>
-                                <h3>{{ $title }}</h3>
+                                <h3>{!! $renderInline((string) $title) !!}</h3>
                             </div>
                             <div class="finding-pills">
                                 <span class="sev-badge {{ $fSev }}">{{ $severityNames[$fSev] ?? $fSev }}</span>
@@ -1670,24 +1785,24 @@
 
                             <!-- Description -->
                             <h4 class="field-subheading">{{ $isEn ? 'Vulnerability Description' : 'Deskripsi Kerentanan' }}</h4>
-                            <div class="field-narrative">{{ $description }}</div>
+                            <div class="field-narrative">{!! $renderProse((string) $description) !!}</div>
 
                             <!-- Impact -->
                             @if(!empty($impact))
                                 <h4 class="field-subheading">{{ $isEn ? 'Business & Technical Impact' : 'Analisis Dampak Risiko' }}</h4>
-                                <div class="field-narrative">{{ $impact }}</div>
+                                <div class="field-narrative">{!! $renderProse((string) $impact) !!}</div>
                             @endif
 
                             <!-- Technical Analysis -->
                             @if(!empty($techAnalysis))
                                 <h4 class="field-subheading">{{ $isEn ? 'Technical Root Cause Analysis' : 'Analisis Teknis & Akar Masalah' }}</h4>
-                                <div class="field-narrative">{{ $techAnalysis }}</div>
+                                <div class="field-narrative">{!! $renderProse((string) $techAnalysis) !!}</div>
                             @endif
 
                             <!-- Steps to Reproduce -->
                             @if(!empty($pocDesc))
                                 <h4 class="field-subheading">{{ $isEn ? 'Steps to Reproduce' : 'Langkah-Langkah Reproduksi' }}</h4>
-                                <div class="field-narrative">{{ $pocDesc }}</div>
+                                <div class="field-narrative">{!! $renderProse((string) $pocDesc) !!}</div>
                             @endif
 
                             <!-- Proof of Concept Code / Request -->
@@ -1706,7 +1821,7 @@
                             @if(!empty($remediation))
                                 <div class="remediation-box">
                                     <h5>{{ $isEn ? 'Remediation & Action Plan' : 'Rekomendasi Perbaikan & Mitigasi' }}</h5>
-                                    <p>{{ $remediation }}</p>
+                                    <div class="remediation-prose">{!! $renderProse((string) $remediation) !!}</div>
                                 </div>
                             @endif
                         </div>
@@ -1793,7 +1908,9 @@
             const label = btn && btn.querySelector('[data-report-theme-label]');
             const syncLabel = () => {
                 if (label) {
-                    label.textContent = document.documentElement.dataset.theme === 'light' ? 'Gelap' : 'Terang';
+                    label.textContent = document.documentElement.dataset.theme === 'light'
+                        ? (label.dataset.labelDark || 'Dark')
+                        : (label.dataset.labelLight || 'Light');
                 }
             };
             syncLabel();

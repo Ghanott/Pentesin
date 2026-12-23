@@ -2,8 +2,20 @@
     $isEn = ($lang ?? 'id') === 'en';
     $reportId = 'VA-' . strtoupper(substr(md5((string) $scan->id . ($scan->target ?? '')), 0, 8));
     $parsedHost = parse_url($scan->target ?? '', PHP_URL_HOST) ?: ($scan->target ?? ($isEn ? 'Unknown Target' : 'Target Tidak Diketahui'));
-    $scopeTargets = is_array($coverage['scope']['targets'] ?? null) && ! empty($coverage['scope']['targets'])
-        ? implode(', ', array_filter($coverage['scope']['targets'], 'is_string'))
+    $rawScopeTargets = is_array($coverage['scope']['targets'] ?? null) ? $coverage['scope']['targets'] : [];
+    $scopeTargetList = [];
+    foreach ($rawScopeTargets as $item) {
+        if (is_string($item) && trim($item) !== '') {
+            $scopeTargetList[] = trim($item);
+        } elseif (is_array($item)) {
+            $val = $item['original'] ?? ($item['details']['target_url'] ?? ($item['value'] ?? ''));
+            if (is_string($val) && trim($val) !== '') {
+                $scopeTargetList[] = trim($val);
+            }
+        }
+    }
+    $scopeTargets = ! empty($scopeTargetList)
+        ? implode(', ', array_values(array_unique($scopeTargetList)))
         : ($scan->target ?? '—');
 
     $started = $scan->started_at ?? $scan->created_at;
@@ -180,9 +192,9 @@
     $sourceLabel = function (string $source) use ($isEn): string {
         return match ($source) {
             'coverage' => $isEn ? 'Coverage ledger' : 'Catatan cakupan',
-            'self_report' => $isEn ? 'Agent record' : 'Catatan agen',
+            'agent_reported', 'self_report' => $isEn ? 'Agent record' : 'Catatan agen',
             'legacy_findings' => $isEn ? 'Legacy fallback' : 'Data scan lama',
-            default => $source,
+            default => ucfirst(str_replace('_', ' ', $source)),
         };
     };
 
@@ -190,8 +202,20 @@
         return match ($kind) {
             'needs_follow_up' => $isEn ? 'Follow-up' : 'Tindak lanjut',
             'unassessed_risk' => $isEn ? 'Unassessed' : 'Belum diuji',
+            'unrecorded_risk_class' => $isEn ? 'Unrecorded class' : 'Kelas belum tercatat',
+            'agent_recorded_no_coverage' => $isEn ? 'No coverage' : 'Tanpa catatan',
             'incomplete_run' => $isEn ? 'Incomplete' : 'Belum selesai',
             default => ucfirst(str_replace('_', ' ', $kind ?: 'gap')),
+        };
+    };
+
+    $exitReasonLabel = function (string $reason) use ($isEn): string {
+        return match ($reason) {
+            'finished_by_tool' => $isEn ? 'Completed via finish tool' : 'Selesai melalui finish_scan',
+            'max_turns' => $isEn ? 'Turn limit reached' : 'Batas giliran tercapai',
+            'budget_exceeded' => $isEn ? 'Budget limit reached' : 'Batas anggaran tercapai',
+            'rate_limited' => $isEn ? 'Rate limited by LLM provider' : 'Dibatasi laju oleh penyedia LLM',
+            default => $reason,
         };
     };
 @endphp
@@ -939,7 +963,8 @@
             font-size: 11.5px;
             color: var(--c-muted);
             line-height: 1.56;
-            word-break: break-word;
+            overflow-wrap: break-word;
+            word-break: normal;
         }
         .evidence-text strong {
             color: var(--c-ink);
@@ -953,6 +978,7 @@
             color: var(--c-code-ink);
             border-radius: 4px;
             padding: 0 4px;
+            overflow-wrap: anywhere;
         }
 
         .remed-note {
@@ -1068,7 +1094,7 @@
             margin-top: 2px;
         }
 
-        @media (max-width: 780px) {
+        @media screen and (max-width: 780px) {
             .report-toolbar { padding: 12px 16px; }
             .report-page-wrapper { margin: 12px; }
             .meta-grid, .kpi-grid, .two-col-grid, .criteria-grid, .doc-footer-grid { grid-template-columns: 1fr; }
@@ -1080,8 +1106,8 @@
 
         @media print {
             @page {
-                size: A4;
-                margin: 14mm 12mm;
+                size: A4 landscape;
+                margin: 10mm 10mm;
             }
 
             :root, [data-theme='dark'], [data-theme='light'] {
@@ -1115,17 +1141,52 @@
             body {
                 background: #ffffff;
                 color: #10383a;
-                font-size: 10.5px;
+                font-size: 9px;
+                line-height: 1.42;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
             }
 
             .no-print { display: none !important; }
             .report-page-wrapper { margin: 0; max-width: none; box-shadow: none; border-radius: 0; border: none; }
-            .report-section { padding: 18px 10px; }
-            .va-header { padding: 22px 18px; }
-            .va-table tbody tr { display: table-row !important; }
-            .two-col-grid, .criteria-grid { grid-template-columns: 1fr; }
+            .report-section { padding: 14px 4px; }
+            .report-section + .report-section { border-top: 1px solid var(--c-border); }
+            .va-header { padding: 18px 20px; border-bottom-width: 3px; }
+            .va-header-top { margin-bottom: 12px; }
+            .va-doc-title { font-size: 22px; }
+            .va-doc-target { margin-bottom: 14px; font-size: 11px; }
+            .meta-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 8px; }
+            .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 8px; margin-bottom: 10px; }
+            .kpi-card { padding: 9px 11px; }
+            .kpi-num { font-size: 19px; }
+            .sev-summary-grid { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 6px; margin-bottom: 10px; }
+            .sev-box { padding: 6px 10px; }
+            .sev-box-count { font-size: 13px; }
+            .dist-card { padding: 9px 12px; margin-bottom: 10px; }
+            .criteria-grid { grid-template-columns: 1.1fr 1fr !important; gap: 14px; break-inside: avoid; }
+            .two-col-grid { grid-template-columns: 1.15fr 1fr !important; gap: 12px; }
+            .doc-footer-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+            .section-heading { padding-bottom: 6px; margin-bottom: 10px; break-after: avoid; page-break-after: avoid; }
+            .section-heading h2 { font-size: 13.5px; }
+            .va-table { font-size: 8.4px; table-layout: fixed; }
+            .va-table thead th { font-size: 7.8px; padding: 6px 7px; }
+            .va-table tbody td { padding: 6px 7px; }
+            .va-table tbody tr { display: table-row !important; break-inside: avoid; page-break-inside: avoid; }
+            #va-matrix-table thead th:nth-child(1) { width: 28px !important; }
+            #va-matrix-table thead th:nth-child(2) { width: 21% !important; }
+            #va-matrix-table thead th:nth-child(3) { width: 108px !important; }
+            #va-matrix-table thead th:nth-child(4) { width: auto !important; }
+            #va-matrix-table thead th:nth-child(5) { width: 108px !important; }
+            .evidence-text { font-size: 8.3px; line-height: 1.4; }
+            .evidence-text code { font-size: 7.8px; padding: 0 3px; }
+            .surface-name { font-size: 8.4px; }
+            .risk-area { font-size: 8.1px; }
+            .outcome-badge { font-size: 7.5px; padding: 2px 5px; }
+            .outcome-sub, .source-tag, .history-chip { font-size: 7.4px; }
+            .agent-cell { font-size: 8px; }
+            .posture-banner { padding: 10px 13px; margin-bottom: 10px; }
+            .criteria-table { break-inside: avoid; page-break-inside: avoid; }
+            .findings-section-print, .section-break-print { break-before: page; page-break-before: always; }
         }
     </style>
 </head>
@@ -1288,7 +1349,7 @@
                 <div class="notice-box is-warn">
                     <strong>{{ $isEn ? 'Partial Assessment Notice' : 'Catatan Kelengkapan Asesmen' }}</strong>
                     @if(! empty($completeness['exit_reason']))
-                        <span>— {{ $completeness['exit_reason'] }}</span>
+                        <span>— {{ $exitReasonLabel((string) $completeness['exit_reason']) }}</span>
                     @endif
                     @if(! empty($caveats))
                         <ul>
@@ -1319,7 +1380,7 @@
                 </div>
                 <div>
                     <h3 class="sub-title">{{ $isEn ? 'Outcome Classification' : 'Klasifikasi Status Pengujian' }}</h3>
-                    <table class="va-table">
+                    <table class="va-table criteria-table">
                         <thead>
                             <tr>
                                 <th style="width:155px">{{ $isEn ? 'Status' : 'Status' }}</th>
@@ -1407,7 +1468,7 @@
                                     @endif
                                 </td>
                                 <td>
-                                    <div style="font-weight:600;color:var(--c-ink)">{{ $f['title'] ?? ($isEn ? 'Untitled Finding' : 'Temuan Tanpa Judul') }}</div>
+                                    <div style="font-weight:600;color:var(--c-ink)">{!! $renderInline((string) ($f['title'] ?? ($isEn ? 'Untitled Finding' : 'Temuan Tanpa Judul'))) !!}</div>
                                     <div class="surface-name" style="font-weight:500;color:var(--c-muted);margin-top:3px">{{ $endpointDisplay }}</div>
                                     @if($remedLine !== '')
                                         <div class="remed-note"><strong>{{ $isEn ? 'Priority fix:' : 'Prioritas perbaikan:' }}</strong> {!! $renderInline($remedLine) !!}</div>
