@@ -33,6 +33,7 @@ Decompose the target by component and vulnerability class, scaling subagents acr
   - HTTP Parameter Pollution (`http_parameter_pollution`): gateway vs backend duplicate parameter precedence, array coercion, encoded delimiter injection (`%26`/`%23`)
   - Cross-component semantic drift (`semantic_confusion`) and HTTP request smuggling (`http_request_smuggling`)
 - **Client & Browser Surfaces**: DOM XSS, postMessage/XS-Leaks (`browser_security`), prototype pollution (`prototype_pollution`), CORS exploitation, CSRF (`csrf`)
+- **Misconfiguration & Hardening**: full OWASP A02/API8 and WSTG-CONF checklist (`security_misconfiguration`) — headers, CSP/HSTS, CORS, cookies, TLS, HTTP methods, admin/debug/backup exposures, cloud storage, DNS/email hygiene, and targeted `nuclei` misconfig/exposure passes
 - **File, SSRF & Infrastructure**: upload polyglots/traversal (`insecure_file_uploads`, `path_traversal_lfi_rfi`), SSRF with cloud metadata/internal pivots (`ssrf`), subdomain takeover (`subdomain_takeover`), abandoned dependencies (`infrastructure_lifecycle`)
 - **Business Logic & Concurrency**: single-packet / parallel race conditions (`race_conditions`), state skipping, currency/rounding arbitrage, quota/refund abuse (`business_logic`)
 - **LLM / Agentic Surfaces (when present)**: load `llm_applications`, `llm_prompt_injection`, and `agentic_system_security`
