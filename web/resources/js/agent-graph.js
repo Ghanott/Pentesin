@@ -673,11 +673,50 @@ export function startScanWorkspace(root) {
         }
         detail.append(topRow);
 
+        const markdownFields = new Set(['description', 'impact', 'technical_analysis', 'evidence', 'poc_description', 'remediation_steps', 'assumptions']);
+        const appendInlineMarkdown = (target, raw) => {
+            const pattern = /\*\*`([^`\n]+)`\*\*|\*\*([^*\n]+)\*\*|`([^`\n]+)`/g;
+            let last = 0;
+            for (const match of raw.matchAll(pattern)) {
+                if (match.index > last) target.append(document.createTextNode(raw.slice(last, match.index)));
+                if (match[1] !== undefined) {
+                    const strong = document.createElement('strong');
+                    const code = document.createElement('code');
+                    code.textContent = match[1];
+                    strong.append(code);
+                    target.append(strong);
+                } else if (match[2] !== undefined) {
+                    const strong = document.createElement('strong');
+                    strong.textContent = match[2];
+                    target.append(strong);
+                } else if (match[3] !== undefined) {
+                    const code = document.createElement('code');
+                    code.textContent = match[3];
+                    target.append(code);
+                }
+                last = match.index + match[0].length;
+            }
+            if (last < raw.length) target.append(document.createTextNode(raw.slice(last)));
+        };
+
         for (const [key, label] of [['target', 'Sasaran'], ['cvss', 'Skor CVSS'], ['cve', 'CVE'], ['cwe', 'CWE'], ['description', 'Deskripsi'], ['impact', 'Dampak'], ['technical_analysis', 'Analisis Teknis'], ['evidence', 'Bukti'], ['poc_description', 'Langkah reproduksi'], ['poc_script_code', 'Kode PoC'], ['remediation_steps', 'Rekomendasi perbaikan'], ['assumptions', 'Asumsi']]) {
             if (f[key] === undefined || f[key] === null || f[key] === '') continue;
-            detail.append(make('h3', '', label), make(key === 'poc_script_code' ? 'pre' : 'div', 'report-text', text(f[key])));
+            detail.append(make('h3', '', label));
+            if (key === 'poc_script_code') {
+                detail.append(make('pre', 'report-text', text(f[key])));
+            } else if (markdownFields.has(key)) {
+                const body = make('div', 'report-text');
+                appendInlineMarkdown(body, text(f[key]));
+                detail.append(body);
+            } else {
+                detail.append(make('div', 'report-text', text(f[key])));
+            }
         }
         findingsModal.showModal();
+        findingsModal.scrollLeft = 0;
+        findingsModal.scrollTop = 0;
+        detail.scrollLeft = 0;
+        detail.scrollTop = 0;
     };
 
     const updateArtifacts = (list) => {

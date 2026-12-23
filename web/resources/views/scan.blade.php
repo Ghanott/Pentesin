@@ -214,7 +214,7 @@
 
     <dialog id="finding-modal" class="finding-modal" aria-labelledby="finding-modal-title">
         <header class="modal-heading">
-            <div>
+            <div class="modal-title-group">
                 <h2 id="finding-modal-title"></h2>
             </div>
             <button type="button" class="icon-btn modal-close" data-close-dialog aria-label="Tutup laporan">

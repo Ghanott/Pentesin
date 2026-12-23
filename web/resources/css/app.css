@@ -3012,6 +3012,11 @@ body.login-body {
     height: min(840px, calc(100dvh - 36px));
 }
 
+.finding-modal[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
 .modal-heading {
     display: flex;
     align-items: center;
@@ -3020,21 +3025,38 @@ body.login-body {
     padding: 14px 20px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
+    min-width: 0;
 }
 
 .modal-title-group {
     display: flex;
     align-items: center;
     gap: 10px;
+    flex: 1;
     min-width: 0;
 }
 
 .modal-heading h2 {
     font-size: 16px;
     font-weight: 600;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.finding-modal .modal-heading {
+    align-items: flex-start;
+}
+
+.finding-modal .modal-heading h2 {
+    white-space: normal;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.modal-close {
+    flex-shrink: 0;
 }
 
 .agent-modal-badge {
@@ -3695,8 +3717,11 @@ body.login-body {
 /* Finding detail modal */
 .finding-detail {
     padding: 22px 24px 28px;
-    max-height: 75dvh;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
     overflow-y: auto;
+    overflow-x: hidden;
 }
 
 .finding-detail-top {
@@ -3723,6 +3748,21 @@ body.login-body {
     line-height: 1.7;
     overflow-wrap: anywhere;
     color: var(--ink);
+}
+
+.finding-detail .report-text strong {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.finding-detail .report-text code {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    color: var(--code-ink);
 }
 
 .finding-detail pre {
