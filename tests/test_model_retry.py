@@ -56,6 +56,8 @@ def test_client_error_is_not_retried() -> None:
 def test_rate_limit_and_server_errors_are_retried() -> None:
     for status in (429, 500, 502, 503, 504, 530):
         assert _retries(ModelRetryNormalizedError(status_code=status)) is True
+    assert DEFAULT_MODEL_RETRY.backoff is not None
+    assert DEFAULT_MODEL_RETRY.backoff.jitter is True
 
 
 def test_timeout_error_is_retried() -> None:
